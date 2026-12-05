@@ -1564,7 +1564,7 @@ def main():
     save("data/options.json", opt)
 
 
-    after_close = last_date == today.isoformat() and now.hour * 100 + now.minute >= 1430
+    after_close = last_date < today.isoformat() or (last_date == today.isoformat() and now.hour * 100 + now.minute >= 1430)  # 週末或隔天補跑也算收盤後
     peer_compare(stocks)
     apply_outlook(stocks, load("data/outlook.json", {}))
     for s in stocks:
