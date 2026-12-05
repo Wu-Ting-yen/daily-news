@@ -144,6 +144,34 @@ def yahoo(symbol, rng="6mo", full=False):
         return ([], []) if full else []
 
 
+def taiex_twse(months=7):
+    """證交所官方加權指數每日收盤（比 Yahoo 準，Yahoo 偶爾會少最後一天）"""
+    out = {}
+    d = dt.date.today().replace(day=1)
+    for _ in range(months):
+        j = get(f"https://www.twse.com.tw/rwd/zh/TAIEX/MI_5MINS_HIST?date={d:%Y%m%d}&response=json")
+        for row in (j or {}).get("data") or []:
+            try:
+                y, m, dd = (int(x) for x in str(row[0]).strip().split("/"))
+                c = num(row[4])
+                if c:
+                    out[f"{y + 1911:04d}-{m:02d}-{dd:02d}"] = round(c, 2)
+            except Exception:
+                pass
+        d = (d - dt.timedelta(days=1)).replace(day=1)
+        time.sleep(1)
+    return sorted(out.items())
+
+
+def taiex():
+    """加權指數：證交所為主；拿不到或比 Yahoo 舊才用 Yahoo"""
+    tw, yh = taiex_twse(), yahoo("^TWII")
+    print("taiex twse last", tw[-1:] , "yahoo last", yh[-1:])
+    if len(tw) >= 70 and (not yh or tw[-1][0] >= yh[-1][0]):
+        return tw
+    return yh or tw
+
+
 class FinMind:
     def __init__(self):
         self.left = FINMIND_BUDGET
@@ -1472,7 +1500,7 @@ def main():
         sys.exit("拿不到股票清單")
     print("universe", len(uni))
 
-    idx = yahoo("^TWII")
+    idx = taiex()
     ic = [c for _, c in idx]
     mkt = {"last": ic[-1], "high": max(ic[-63:]), "chg1": round((ic[-1] / ic[-2] - 1) * 100, 2)}
     mkt["dd"] = round((mkt["last"] / mkt["high"] - 1) * 100, 1)
