@@ -12,9 +12,10 @@ from collections import defaultdict
 ROOT = os.path.dirname(os.path.abspath(__file__))
 TZ = dt.timezone(dt.timedelta(hours=8))
 SYMBOLS = {"2330": "台積電"}
-BIG = 100            # 單筆 ≥ 100 張 算「大單」
+BIG = 50             # 單筆 ≥ 50 張 算「大單」（台積電約 1 億元）
 REPEAT_MIN = 20      # 看「重複張數」時，只看 ≥ 20 張的成交
-REPEAT_FLAG = 4      # 同一個非整數張數出現 ≥ 4 次 → 標記
+REPEAT_FLAG = 5      # 同一個不整齊張數出現 ≥ 5 次，而且是附近張數平均的 ≥ 2.5 倍 → 標記
+REPEAT_NB = 2.5
 GAP_CV = 0.35        # 間隔的變異係數 < 0.35 → 「間隔規律」
 KEEP_DAYS = 90
 SEQ_MIN, SEQ_MAX = 3, 5   # 找連續 3～5 筆的張數順序（例如 1-1-1-3）
@@ -22,6 +23,7 @@ SEQ_KEEP = 2              # 出現 ≥ 2 次的順序才存（給查詢用）
 SEQ_DAYS = 3              # 完整的順序次數表只留最近 3 天（檔案才不會太大）
 SEQ_FLAG_N = 8            # 出現 ≥ 8 次
 SEQ_FLAG_LIFT = 5         # 而且是隨機期望的 ≥ 5 倍 → 標記
+SEQ_HOUR_LIFT = 3         # 或某一個小時內是期望的 ≥ 3 倍 → 標記「集中在某個時段」
 BIN_MIN = 10         # 時段圖：每 10 分鐘一格
 BUCKETS = [(1, 9, "1–9 張"), (10, 49, "10–49 張"), (50, 99, "50–99 張"), (100, 499, "100–499 張"), (500, 10**9, "500 張以上")]
 # 公股券商（名稱關鍵字）
@@ -98,6 +100,12 @@ def analyse(meta, rows):
 
     for r in rows:
         r["s"] = side(r)
+    # 開盤第一筆、13:30 收盤是集合競價，不分方向
+    if rows and hhmm(rows[0]["t"]) == "09:00":
+        rows[0]["s"] = "n"
+    for r in rows:
+        if r["t"].time() >= dt.time(13, 30):
+            r["s"] = "n"
 
     first_t = rows[0]["t"]
     open_auc = rows[0]["size"] if hhmm(first_t) == "09:00" else 0
@@ -133,6 +141,14 @@ def analyse(meta, rows):
     for r in cont:
         if r["size"] >= REPEAT_MIN:
             occ[r["size"]].append(r)
+    allcnt = defaultdict(int)
+    for r in cont:
+        allcnt[r["size"]] += 1
+
+    def neighbours(sz):
+        nb = [allcnt.get(sz + d, 0) for d in (-3, -2, -1, 1, 2, 3) if (sz + d) % 5]
+        return round(sum(nb) / len(nb), 1) if nb else 0
+
     repeats = []
     for sz, rr in occ.items():
         if len(rr) < 3:
@@ -145,7 +161,7 @@ def analyse(meta, rows):
         repeats.append({
             "size": sz, "n": len(rr), "a": sum(1 for r in rr if r["s"] == "a"), "b": sum(1 for r in rr if r["s"] == "b"),
             "first": hhmm(rr[0]["t"]), "last": hhmm(rr[-1]["t"]), "gap": round(mean), "cv": round(cv, 2) if cv is not None else None,
-            "round": rnd,
+            "round": rnd, "nb": neighbours(sz),
             "px": [min(r["price"] for r in rr), max(r["price"] for r in rr)],
         })
     repeats.sort(key=lambda x: (-(x["n"] * x["size"])))
@@ -172,9 +188,12 @@ def analyse(meta, rows):
                  for p, v in sorted(px_big.items(), key=lambda x: -x[1])[:8]]
 
     seq, sizes_all = sequences(cont)
+    hour_n = [0] * 5
+    for r in cont:
+        hour_n[min(4, r["t"].hour - 9)] += 1
 
     return {
-        "seq": seq, "size_all": sizes_all,
+        "seq": seq, "size_all": sizes_all, "hour_n": hour_n,
         "date": meta.get("date"), "close": close_px,
         "high": max(r["price"] for r in rows), "low": min(r["price"] for r in rows),
         "total": total, "n": len(rows),
@@ -231,9 +250,15 @@ def seq_top(day):
         parts = key.split("-")
         if len(set(parts)) == 1 or h[0] < SEQ_FLAG_N or not h[6]:
             continue
+        hn, tot = day.get("hour_n") or [0] * 5, sum(day.get("hour_n") or []) or 1
+        hot = None   # 某一個小時特別集中：該小時次數 ≥ SEQ_FLAG_N 且是該小時期望的 ≥ SEQ_HOUR_LIFT 倍
+        for i in range(5):
+            e = h[6] * hn[i] / tot
+            if e > 0 and h[5][i] >= SEQ_FLAG_N and h[5][i] / e >= SEQ_HOUR_LIFT and (not hot or h[5][i] / e > hot[2]):
+                hot = [9 + i, h[5][i], round(h[5][i] / e, 1), round(e, 1)]
         out.append({"seq": key, "n": h[0], "a": h[1], "b": h[2], "first": h[3], "last": h[4], "hours": h[5],
-                    "exp": h[6], "lift": round(h[0] / h[6], 1)})
-    out.sort(key=lambda x: -x["lift"])
+                    "exp": h[6], "lift": round(h[0] / h[6], 1), "hot": hot})
+    out.sort(key=lambda x: -max(x["lift"], x["hot"][2] if x["hot"] else 0))
     # 去重：長順序如果只是「短順序後面多接一筆」，而短順序本身就夠明顯，只留短的；
     #       短順序如果幾乎都是長順序的一部分，只留長的。
     keep = []
@@ -250,15 +275,19 @@ def flags(day, hist):
     """找出今天「不尋常」的地方，每一條都附白話說明。hist = 之前的日子（不含今天）"""
     out = []
     for x in day.get("seq_top", []):
+        if x["hot"] and x["lift"] < SEQ_FLAG_LIFT:
+            hr, c, lf, e = x["hot"]
+            out.append({"k": "seq", "t": f"「{x['seq']}」在 {hr} 點那一小時出現 {c} 次，是平常的 {lf} 倍",
+                        "d": f"照那一小時的成交筆數，隨機應該只出現約 {e:g} 次。整天合計 {x['n']} 次（隨機期望 {x['exp']:g}）不算特別多，但集中在這一個小時，像是有人在這段時間用固定順序下單。"})
         if x["lift"] >= SEQ_FLAG_LIFT:
             side = "幾乎都是外盤（買方主動）" if x["a"] >= x["n"] * 0.6 else "幾乎都是內盤（賣方主動）" if x["b"] >= x["n"] * 0.6 else "買賣方向混合"
             out.append({"k": "seq", "t": f"「{x['seq']}」這個連續張數順序出現 {x['n']} 次，是隨機的 {x['lift']} 倍",
                         "d": f"如果每一筆張數都是隨機的，照今天各種張數的比例，它應該只出現約 {x['exp']:g} 次。{x['first']}–{x['last']} 之間，{side}。同一個順序一再出現，像是同一套程式用固定節奏拆單。"})
     for r in day["repeats"]:
-        if not r["round"] and r["n"] >= REPEAT_FLAG:
+        if not r["round"] and r["n"] >= REPEAT_FLAG and r["n"] >= REPEAT_NB * max(r.get("nb", 0), 1):
             side = "多數是外盤（買方主動）" if r["a"] > r["b"] * 2 else "多數是內盤（賣方主動）" if r["b"] > r["a"] * 2 else "買賣方向混合"
             out.append({"k": "repeat", "t": f"「{r['size']} 張」這個不整齊的數字出現 {r['n']} 次",
-                        "d": f"{r['first']}–{r['last']} 之間，{side}。一般人很少剛好下這種張數，重複出現比較像同一個人或同一套程式在拆單。"})
+                        "d": f"附近的張數（±3 張）平均只出現 {r.get('nb', 0):g} 次。{r['first']}–{r['last']} 之間，{side}。比旁邊的數字多這麼多，比較像同一個人或同一套程式在用固定張數拆單。"})
         if r["cv"] is not None and r["cv"] < GAP_CV and r["n"] >= REPEAT_FLAG:
             m, s = divmod(r["gap"], 60)
             out.append({"k": "gap", "t": f"「{r['size']} 張」大約每 {m} 分 {s} 秒出現一次，間隔很規律",
@@ -361,7 +390,7 @@ def render(pages, status):
     with open(os.path.join(ROOT, "ticks_template.html"), encoding="utf-8") as f:
         html = f.read()
     now = dt.datetime.now(TZ)
-    data = {"pages": pages, "status": status, "big": BIG, "seq_n": SEQ_FLAG_N, "seq_lift": SEQ_FLAG_LIFT, "repeat_min": REPEAT_MIN, "repeat_flag": REPEAT_FLAG, "gap_cv": GAP_CV}
+    data = {"pages": pages, "status": status, "big": BIG, "seq_n": SEQ_FLAG_N, "seq_lift": SEQ_FLAG_LIFT, "seq_hour": SEQ_HOUR_LIFT, "repeat_min": REPEAT_MIN, "repeat_flag": REPEAT_FLAG, "repeat_nb": REPEAT_NB, "gap_cv": GAP_CV}
     html = html.replace("{{UPDATED}}", now.strftime("%m/%d %H:%M"))
     html = html.replace("{{DATA}}", json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/"))
     with open(os.path.join(ROOT, "ticks.html"), "w", encoding="utf-8") as f:
