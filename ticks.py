@@ -218,6 +218,11 @@ def sequences(cont):
     for r in cont:
         cnt[r["size"]] += 1
     p = {k: v / n for k, v in cnt.items()} if n else {}
+    # 每個小時自己的張數比例（午盤、尾盤的單子大小跟早上不一樣，要分開算期望）
+    hcnt = [defaultdict(int) for _ in range(5)]
+    for r in cont:
+        hcnt[min(4, r["t"].hour - 9)][r["size"]] += 1
+    hn = [sum(c.values()) for c in hcnt]
     grams = {}
     for L in range(SEQ_MIN, SEQ_MAX + 1):
         g = defaultdict(lambda: [0, 0, 0, None, None, [0] * 5])
@@ -237,10 +242,30 @@ def sequences(cont):
             if h[0] < SEQ_KEEP:
                 continue
             exp = (n - L + 1)
+            hexp = []
+            for i in range(5):
+                e = hn[i]
+                for s in key.split("-"):
+                    e *= hcnt[i].get(int(s), 0) / hn[i] if hn[i] else 0
+                hexp.append(round(e, 1))
             for s in key.split("-"):
                 exp *= p[int(s)]
-            grams[key] = h + [round(exp, 2)]
+            grams[key] = h + [round(exp, 2), hexp]
     return grams, {str(k): v for k, v in sorted(cnt.items())}
+
+
+def cycle_of(seq):
+    """seq 如果是某個更短的順序一直重複（例如 1-1-1-3-1 = 1-1-1-3 循環），回傳那個循環（轉成最小的寫法）"""
+    w = seq.split("-")
+    L = len(w)
+    for p in range(1, L):
+        if all(w[i] == w[i + p] for i in range(L - p)):
+            base = w[:p]
+            if len(set(base)) == 1 or (p < 3 and L < p + 2):
+                return None
+            rots = ["-".join(base[i:] + base[:i]) for i in range(p)]
+            return min(rots, key=lambda r: [int(t) for t in r.split("-")])
+    return None
 
 
 def seq_top(day):
@@ -250,35 +275,54 @@ def seq_top(day):
         parts = key.split("-")
         if len(set(parts)) == 1 or h[0] < SEQ_FLAG_N or not h[6]:
             continue
-        hn, tot = day.get("hour_n") or [0] * 5, sum(day.get("hour_n") or []) or 1
         hot = None   # 某一個小時特別集中：該小時次數 ≥ SEQ_FLAG_N 且是該小時期望的 ≥ SEQ_HOUR_LIFT 倍
         for i in range(5):
-            e = h[6] * hn[i] / tot
+            e = h[7][i]
             if e > 0 and h[5][i] >= SEQ_FLAG_N and h[5][i] / e >= SEQ_HOUR_LIFT and (not hot or h[5][i] / e > hot[2]):
                 hot = [9 + i, h[5][i], round(h[5][i] / e, 1), round(e, 1)]
         out.append({"seq": key, "n": h[0], "a": h[1], "b": h[2], "first": h[3], "last": h[4], "hours": h[5],
                     "exp": h[6], "lift": round(h[0] / h[6], 1), "hot": hot})
-    out.sort(key=lambda x: -max(x["lift"], x["hot"][2] if x["hot"] else 0))
-    # 去重：長順序如果只是「短順序後面多接一筆」，而短順序本身就夠明顯，只留短的；
-    #       短順序如果幾乎都是長順序的一部分，只留長的。
-    keep = []
+    # 循環：像 1-1-1-3-1、1-3-1-1-1 其實都是「1-1-1-3 一直重複」，合併成同一個循環
+    groups = {}
     for x in out:
-        if any(y["seq"] in x["seq"] and y["lift"] >= x["lift"] * 0.5 for y in out if y is not x and len(y["seq"]) < len(x["seq"])):
+        c = cycle_of(x["seq"])
+        if not c:
             continue
-        if any(x["seq"] in y["seq"] and y["n"] >= x["n"] * 0.8 for y in out if y is not x and len(y["seq"]) > len(x["seq"])):
-            continue
-        keep.append(x)
+        x["cycle"] = c
+        g = groups.get(c)
+        if not g or (x["hot"] or [0, 0])[1] + x["n"] > (g["hot"] or [0, 0])[1] + g["n"]:
+            groups[c] = x
+    for c, x in groups.items():
+        x["seq"] = c
+    out = list(groups.values()) + [x for x in out if "cycle" not in x]
+    out.sort(key=lambda x: -max(x["lift"], x["hot"][2] if x["hot"] else 0))
+    keep = []
+    for x in out:   # 已經依明顯程度排好；跟前面留下的順序互相包含（例如 1-1-3 和 1-1-1-3）就跳過
+        xs = f"-{x['seq']}-"
+        dup = False
+        for y in keep:
+            ys = "-" + "-".join([y["seq"]] * 3) + "-" if y.get("cycle") else f"-{y['seq']}-"
+            if xs in ys or (not x.get("cycle") and ys in xs):
+                dup = True
+                break
+        if not dup:
+            keep.append(x)
     return keep[:12]
 
 
 def flags(day, hist):
     """找出今天「不尋常」的地方，每一條都附白話說明。hist = 之前的日子（不含今天）"""
     out = []
+    nseq = 0
     for x in day.get("seq_top", []):
+        if nseq >= 3:      # 最多列 3 條，其他看「連續張數順序」表
+            break
+        nseq += bool(x["lift"] >= SEQ_FLAG_LIFT or x["hot"])
         if x["hot"] and x["lift"] < SEQ_FLAG_LIFT:
             hr, c, lf, e = x["hot"]
-            out.append({"k": "seq", "t": f"「{x['seq']}」在 {hr} 點那一小時出現 {c} 次，是平常的 {lf} 倍",
-                        "d": f"照那一小時的成交筆數，隨機應該只出現約 {e:g} 次。整天合計 {x['n']} 次（隨機期望 {x['exp']:g}）不算特別多，但集中在這一個小時，像是有人在這段時間用固定順序下單。"})
+            nm = f"「{x['seq']}」一直循環" if x.get("cycle") else f"「{x['seq']}」"
+            out.append({"k": "seq", "t": f"{nm}在 {hr} 點那一小時出現 {c} 次，是平常的 {lf} 倍",
+                        "d": f"照那一小時的成交筆數和那一小時各種張數的比例，隨機應該只出現約 {e:g} 次。整天合計 {x['n']} 次（隨機期望 {x['exp']:g}）不算特別多，但集中在這一個小時，像是有人在這段時間用固定順序下單。"})
         if x["lift"] >= SEQ_FLAG_LIFT:
             side = "幾乎都是外盤（買方主動）" if x["a"] >= x["n"] * 0.6 else "幾乎都是內盤（賣方主動）" if x["b"] >= x["n"] * 0.6 else "買賣方向混合"
             out.append({"k": "seq", "t": f"「{x['seq']}」這個連續張數順序出現 {x['n']} 次，是隨機的 {x['lift']} 倍",
