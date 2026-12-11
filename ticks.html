@@ -138,14 +138,14 @@ select{border:1px solid var(--line);border-radius:999px;padding:5px 12px;font:50
 <header class="hero">
   <div class="top">
     <div class="brand"><small>BLOCK TRADES · 2330</small><h1>台積電<i>大單規律</i></h1></div>
-    <div class="upd">UPDATED<br>12/11 18:21</div>
+    <div class="upd">UPDATED<br>12/11 18:43</div>
   </div>
   <div class="mk" id="mk"></div>
   <div class="stripe"></div>
 </header>
 <div class="navwrap"><nav>
   <a class="navlink back" href="./">← 新聞</a><a class="navlink back" href="stocks.html">台股分析</a>
-  <a class="navlink" href="#flags">今天的規律</a><a class="navlink" href="#query">查數字</a><a class="navlink" href="#time">時段</a><a class="navlink" href="#repeat">重複張數</a><a class="navlink" href="#price">價位</a><a class="navlink" href="#hist">每天紀錄</a><a class="navlink" href="#how">怎麼算</a>
+  <a class="navlink" href="#flags">今天的規律</a><a class="navlink" href="#query">查數字</a><a class="navlink" href="#time">時段</a><a class="navlink" href="#seqc">連續順序</a><a class="navlink" href="#repeat">重複張數</a><a class="navlink" href="#price">價位</a><a class="navlink" href="#hist">每天紀錄</a><a class="navlink" href="#how">怎麼算</a>
 </nav></div>
 <main>
 <div class="warn">這裡只看得到「幾點幾分、什麼價、成交幾張、是買方還是賣方主動」，<b>看不到是誰下的單</b>。所以不能證明是國安基金，只能找出「像是同一個大戶在有計畫地買賣」的痕跡。</div>
@@ -154,14 +154,14 @@ select{border:1px solid var(--line);border-radius:999px;padding:5px 12px;font:50
 
 <div class="card" id="flags">
   <h2>今天的可疑規律<em>PATTERNS</em></h2>
-  <p class="lead">程式自動檢查四種常見的大戶痕跡：重複出現的奇怪張數、固定間隔下單、大單集中在某個價位、尾盤集合競價特別大。有符合才會列出來。</p>
+  <p class="lead">程式自動檢查五種常見的大戶痕跡：一再出現的連續張數順序（例如 1-1-1-3）、重複出現的奇怪張數、固定間隔下單、大單集中在某個價位、尾盤集合競價特別大。有符合才會列出來。</p>
   <div id="flist"></div>
 </div>
 
 <div class="card" id="query">
   <h2>查一個數字<em>LOOK UP</em></h2>
-  <p class="lead">聽說有人用「1113」下單？輸入數字，看它今天以「張數」出現幾次、在這個「價位」成交多少張。</p>
-  <div class="q"><input id="qi" inputmode="decimal" placeholder="例如 1113" value="1113"><button id="qb">查</button></div>
+  <p class="lead">輸入一串連續的張數，例如「1-1-1-3」（1 張、1 張、1 張、再 3 張，連著成交），看它今天出現幾次、比隨機多幾倍。只輸入一個數字，則查這個張數或價位。</p>
+  <div class="q"><input id="qi" placeholder="例如 1-1-1-3" value="1-1-1-3"><button id="qb">查</button></div>
   <div class="qres" id="qr"></div>
 </div>
 
@@ -170,6 +170,12 @@ select{border:1px solid var(--line);border-radius:999px;padding:5px 12px;font:50
   <p class="lead" id="tlead"></p>
   <div class="legend"><span><i style="background:#b0453a"></i>大單外盤（買方主動）</span><span><i style="background:#3f7a5a"></i>大單內盤（賣方主動）</span><span><i class="ln" style="background:var(--fog)"></i>全部成交量</span></div>
   <div class="chart" id="tchart"><div class="tip"></div></div>
+</div>
+
+<div class="card" id="seqc">
+  <h2>連續張數順序<em>SEQUENCES</em></h2>
+  <p class="lead" id="slead"></p>
+  <div class="tw"><table id="stable"></table></div>
 </div>
 
 <div class="card" id="repeat">
@@ -207,15 +213,16 @@ select{border:1px solid var(--line);border-radius:999px;padding:5px 12px;font:50
   <p><b>外盤／內盤</b>：成交價 ≥ 當時的最佳賣價＝外盤（買方主動吃掉賣單），成交價 ≤ 最佳買價＝內盤（賣方主動），其他（例如開盤、收盤集合競價）不分方向。</p>
   <p><b>大單</b>＝單筆成交 ≥ <span class="bigth"></span> 張（台積電約 1 億元以上）。<b>大單淨主動買</b>＝大單外盤張數 − 大單內盤張數。開盤第一筆和 13:30 收盤集合競價是很多人的單一起撮合，不算進大單。</p>
   <p><b>重複張數</b>：只看單筆 ≥ <span class="rmin"></span> 張的成交，統計每種張數出現幾次。像 50、100、200 這種整數大家都會用，不算可疑；像 137、1113 這種不整齊的數字出現 ≥ <span class="rflag"></span> 次才標記。注意：一張大單如果一次吃掉好幾個價位，交易所會記成好幾筆，所以「一筆成交」不一定等於「一張委託單」。</p>
+  <p><b>連續張數順序</b>：把今天的成交照時間排好，每連續 3～5 筆的張數連起來當成一個順序（例如 1-1-1-3），數每個順序出現幾次。<b>隨機期望</b>＝假設每一筆張數都是隨機的，照今天各種張數出現的比例相乘，算它「應該」出現幾次；例如 1 張占 40%、3 張占 5%，那 1-1-1-3 每 4 筆出現的機率是 0.4×0.4×0.4×0.05＝0.32%，今天 1 萬筆就應該出現約 32 次。實際次數 ÷ 期望次數＝<b>倍數</b>。出現 ≥ <span class="sqn"></span> 次而且 ≥ <span class="sql"></span> 倍才標記（全部同一個張數像 1-1-1-1 不算，那是很多散戶各自下 1 張）。注意：中間只要插進別人的一筆成交，順序就會被打斷，所以實際次數只會少算、不會多算。完整的次數表（給查詢用）只留最近 3 天。</p>
   <p><b>間隔規律</b>：同一種張數每兩次出現之間隔幾秒，算平均和標準差。標準差 ÷ 平均（變異係數）＜ <span class="gcv"></span> 就代表間隔很固定，像程式定時下單。</p>
   <p><b>價位集中</b>：最多大單成交的價位，如果占全部大單 25% 以上就標記。</p>
   <p><b>尾盤集合競價</b>：13:25–13:30 不連續撮合，13:30 一次成交。占全天比例 ≥ 最近 20 天平均的 1.5 倍（而且 ≥ 3%）就標記。<b>大單淨買異常</b>：今天的大單淨主動買賣離最近 20 天平均超過 2 個標準差就標記。這兩項需要累積至少 5 天資料。</p>
-  <p><b>公股券商分點</b>：國安基金通常透過公股券商（臺銀、土銀、合庫、第一金、華南永昌、兆豐、彰銀、台企銀）下單。分點資料證交所網站要輸入驗證碼才能看，沒辦法每天自動抓；如果之後有付費的分點資料來源，這一區會自動顯示。即使看到公股券商大買，也可能是它們自己的客戶，不一定是國安基金。</p>
+  <p><b>公股券商分點</b>：國安基金通常透過公股券商（臺銀、土銀、合庫、第一金、華南永昌、兆豐、彰銀、台企銀）下單。分點資料證交所網站要輸入驗證碼才能看，沒辦法每天自動抓；付費的 FinMind 贊助會員（約每月 999 元）有每天每個分點的買賣，如果之後訂閱，這一區會自動顯示。即使看到公股券商大買，也可能是它們自己的客戶，不一定是國安基金。</p>
 </div>
 <p class="foot">每個交易日收盤後更新・資料來源 富果 Fugle・不是投資建議</p>
 </main>
 <script>
-var D={"pages":{"2330":{"symbol":"2330","name":"台積電","days":{},"updated":"2026-12-11 18:21"}},"status":{"ok":false,"msg":"還沒設定富果金鑰（GitHub Secrets 裡的 FUGLE_API_KEY）"},"big":100,"repeat_min":20,"repeat_flag":4,"gap_cv":0.35};
+var D={"pages":{"2330":{"symbol":"2330","name":"台積電","days":{},"updated":"2026-12-11 18:21"}},"status":{"ok":false,"msg":"還沒設定富果金鑰（GitHub Secrets 裡的 FUGLE_API_KEY）"},"big":100,"seq_n":8,"seq_lift":5,"repeat_min":20,"repeat_flag":4,"gap_cv":0.35};
 (function(){
 var css=getComputedStyle(document.documentElement);
 function cv(n){return css.getPropertyValue(n).trim()}
@@ -229,12 +236,14 @@ function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp
 document.querySelectorAll('.bigth').forEach(function(e){e.textContent=D.big});
 document.querySelectorAll('.rmin').forEach(function(e){e.textContent=D.repeat_min});
 document.querySelectorAll('.rflag').forEach(function(e){e.textContent=D.repeat_flag});
+document.querySelectorAll('.sqn').forEach(function(e){e.textContent=D.seq_n});
+document.querySelectorAll('.sql').forEach(function(e){e.textContent=D.seq_lift});
 document.querySelectorAll('.gcv').forEach(function(e){e.textContent=D.gap_cv});
 var P=D.pages['2330']||{days:{}};
 var dates=Object.keys(P.days).sort();
 if(!dates.length){
   $('lead').innerHTML=D.status.ok?'還沒有資料，第一次收盤後執行完就會出現。':'還沒有資料：'+esc(D.status.msg)+'。';
-  ['flags','query','time','repeat','price','size','broker','hist'].forEach(function(id){$(id).style.display='none'});
+  ['flags','query','time','seqc','repeat','price','size','broker','hist'].forEach(function(id){$(id).style.display='none'});
   return;
 }
 if(!D.status.ok)$('lead').insertAdjacentHTML('afterend','<p class="warn">最近一次更新有問題：'+esc(D.status.msg)+'。下面是之前成功的資料。</p>');
@@ -255,7 +264,7 @@ function show(d){
     (B.net>0?'<b>買方比較積極</b>':B.net<0?'<b>賣方比較積極</b>':'買賣差不多')+'。';
   // flags
   var F=X.flags||[];
-  var ic={repeat:'重',gap:'時',price:'價',close:'尾',net:'淨'};
+  var ic={seq:'序',repeat:'重',gap:'時',price:'價',close:'尾',net:'淨'};
   $('flist').innerHTML=F.length?F.map(function(f){return '<div class="flag"><i>'+(ic[f.k]||'!')+'</i><div><b>'+esc(f.t)+'</b><p>'+esc(f.d)+'</p></div></div>'}).join(''):
     '<p class="empty">今天沒有找到明顯的規律。大單看起來是很多不同的人各自下的。</p>';
   query();
@@ -263,6 +272,11 @@ function show(d){
   var T=X.by_time;
   $('tlead').innerHTML='每 10 分鐘一格。往上的紅色是大單外盤（買方主動）張數、往下的綠色是大單內盤（賣方主動），淡藍線是這 10 分鐘全部成交張數。不含開盤第一筆和收盤集合競價（尾盤集合競價 '+n0(X.close_auc)+' 張，另外看上面的數字）。';
   drawTime(T);
+  // sequences
+  var S=X.seq_top||[];
+  $('slead').innerHTML='連著成交的 3～5 筆張數排成的順序，列出出現 ≥ '+D.seq_n+' 次、最「不像隨機」的。<b>倍數</b>＝實際次數 ÷ 隨機期望次數，越大越像同一套程式在下單。<span class="tag">可疑</span>＝≥ '+D.seq_lift+' 倍。全外/全內＝這個順序的每一筆都是外盤（買方主動）或都是內盤的次數。';
+  $('stable').innerHTML='<tr><th>順序</th><th>次數</th><th>隨機期望</th><th>倍數</th><th>全外/全內</th><th>時間</th></tr>'+
+    (S.length?S.map(function(x){return '<tr><td><b>'+x.seq+'</b>'+(x.lift>=D.seq_lift?'<span class="tag">可疑</span>':'')+'</td><td>'+x.n+'</td><td>'+x.exp+'</td><td>'+x.lift+'×</td><td>'+x.a+' / '+x.b+'</td><td>'+x.first+'–'+x.last+'</td></tr>'}).join(''):'<tr><td colspan=6 class="empty">沒有出現 '+D.seq_n+' 次以上的順序</td></tr>');
   // repeats
   var R=X.repeats||[];
   $('rlead').innerHTML='只看單筆 ≥ '+D.repeat_min+' 張、而且出現 3 次以上的張數，依「張數 × 次數」排序。<span class="tag">可疑</span>＝不整齊的數字出現 ≥ '+D.repeat_flag+' 次，<span class="tag f">規律</span>＝間隔很固定。';
@@ -289,18 +303,39 @@ function show(d){
   document.querySelectorAll('#htable a').forEach(function(a){a.onclick=function(){show(a.dataset.d)}});
 }
 
+function seqInfo(X,parts){
+  var key=parts.join('-'),L=parts.length;
+  if(L<3||L>5)return '<b>'+key+'</b>：順序請輸入 3～5 筆張數，例如 1-1-1-3。';
+  if(!X.seq)return '<b>'+key+'</b>：這一天太久了，完整的順序次數只保留最近 3 天，上面表格的可疑順序還看得到。';
+  var h=X.seq[key],SA=X.size_all||{},N=0;for(var k in SA)N+=SA[k];
+  var exp=N-L+1;parts.forEach(function(p){exp*=(SA[p]||0)/N});
+  var n=h?h[0]:0,hrs=h?h[5]:null;
+  var t='<b>'+key+'</b>：今天連著出現 <b>'+n+(h?'':'（0 或 1）')+'</b> 次';
+  if(h)t+='（每一筆都外盤 '+h[1]+' 次、都內盤 '+h[2]+' 次），第一次 '+h[3]+'、最後一次 '+h[4];
+  t+='。<br>照今天各種張數的比例，隨機應該出現約 '+(exp<10?exp.toFixed(1):Math.round(exp))+' 次';
+  if(h&&exp>0){var lf=n/exp;t+='，實際是 <b>'+lf.toFixed(1)+' 倍</b>'+(lf>=D.seq_lift&&n>=D.seq_n?'，明顯比隨機多，像有規律。':lf>=2?'，有點偏多，但還不到可疑。':'，跟隨機差不多，看不出規律。')}
+  else t+='。';
+  if(hrs)t+='<br>各時段次數：'+['9點','10點','11點','12點','13點'].map(function(l,i){return l+' '+hrs[i]}).join('、')+'。';
+  return t;
+}
 function query(){
   var X=P.days[cur],v=$('qi').value.trim();
   if(!v){$('qr').innerHTML='';return}
+  var parts=v.split(/[\s,，、\-－—_\/]+/).filter(Boolean);
+  if(parts.length>1){
+    if(parts.some(function(p){return !/^\d+$/.test(p)})){$('qr').innerHTML='請輸入數字，例如 1-1-1-3';return}
+    $('qr').innerHTML=seqInfo(X,parts.map(function(p){return String(+p)}));return;
+  }
   var num=parseFloat(v);if(isNaN(num)){$('qr').innerHTML='請輸入數字';return}
   var out=[];
   var h=X.size_hist[String(Math.round(num))];
   if(Number.isInteger(num)&&num>=10){
-    out.push(h?'<b>'+num+' 張</b>：今天出現 '+h[0]+' 次（外盤 '+h[1]+'、內盤 '+h[2]+'），第一次 '+h[3]+'、最後一次 '+h[4]+'。'+(h[0]>=D.repeat_flag&&num%10?' 次數偏多，值得注意。':''):'<b>'+num+' 張</b>：今天沒有剛好這個張數的成交。');
+    out.push(h?'<b>'+num+' 張</b>：今天單筆剛好這個張數出現 '+h[0]+' 次（外盤 '+h[1]+'、內盤 '+h[2]+'），第一次 '+h[3]+'、最後一次 '+h[4]+'。':'<b>'+num+' 張</b>：今天沒有單筆剛好這個張數的成交。');
   }
   var pk=Object.keys(X.price_all).find(function(k){return Math.abs(parseFloat(k)-num)<1e-6});
-  out.push(pk?'<b>'+num+' 元</b>：今天在這個價位成交 '+n0(X.price_all[pk])+' 張（占全天 '+(X.price_all[pk]/X.total*100).toFixed(1)+'%）'+(function(){var b=(X.price_big||[]).find(function(p){return Math.abs(p.price-num)<1e-6});return b?'，其中大單 '+n0(b.vol)+' 張':''})()+'。':
+  out.push(pk?'<b>'+num+' 元</b>：今天在這個價位成交 '+n0(X.price_all[pk])+' 張（占全天 '+(X.price_all[pk]/X.total*100).toFixed(1)+'%）。':
     '<b>'+num+' 元</b>：今天沒有在這個價位成交（今天價格在 '+X.low+'–'+X.high+' 之間）。');
+  if(/^\d{3,5}$/.test(v))out.push('想查的是連續順序嗎？請用「-」隔開，例如 <a href="#query" style="color:var(--copper)" onclick="document.getElementById(\'qi\').value=\''+v.split('').join('-')+'\';document.getElementById(\'qb\').click();return false">'+v.split('').join('-')+'</a>。');
   $('qr').innerHTML=out.join('<br>');
 }
 $('qb').onclick=query;$('qi').onkeydown=function(e){if(e.key==='Enter')query()};

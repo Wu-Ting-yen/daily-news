@@ -17,6 +17,11 @@ REPEAT_MIN = 20      # 看「重複張數」時，只看 ≥ 20 張的成交
 REPEAT_FLAG = 4      # 同一個非整數張數出現 ≥ 4 次 → 標記
 GAP_CV = 0.35        # 間隔的變異係數 < 0.35 → 「間隔規律」
 KEEP_DAYS = 90
+SEQ_MIN, SEQ_MAX = 3, 5   # 找連續 3～5 筆的張數順序（例如 1-1-1-3）
+SEQ_KEEP = 2              # 出現 ≥ 2 次的順序才存（給查詢用）
+SEQ_DAYS = 3              # 完整的順序次數表只留最近 3 天（檔案才不會太大）
+SEQ_FLAG_N = 8            # 出現 ≥ 8 次
+SEQ_FLAG_LIFT = 5         # 而且是隨機期望的 ≥ 5 倍 → 標記
 BIN_MIN = 10         # 時段圖：每 10 分鐘一格
 BUCKETS = [(1, 9, "1–9 張"), (10, 49, "10–49 張"), (50, 99, "50–99 張"), (100, 499, "100–499 張"), (500, 10**9, "500 張以上")]
 # 公股券商（名稱關鍵字）
@@ -166,7 +171,10 @@ def analyse(meta, rows):
     price_big = [{"price": p, "vol": v, "share": round(v / big_vol * 100, 1), "all": px_all[p]}
                  for p, v in sorted(px_big.items(), key=lambda x: -x[1])[:8]]
 
+    seq, sizes_all = sequences(cont)
+
     return {
+        "seq": seq, "size_all": sizes_all,
         "date": meta.get("date"), "close": close_px,
         "high": max(r["price"] for r in rows), "low": min(r["price"] for r in rows),
         "total": total, "n": len(rows),
@@ -181,9 +189,71 @@ def analyse(meta, rows):
     }
 
 
+def sequences(cont):
+    """連續成交的張數順序（例如 1-1-1-3）。
+    gram：連續 SEQ_MIN~SEQ_MAX 筆成交的張數排在一起，算出現幾次、幾次全是外盤/全是內盤。
+    期望次數：假設每一筆張數是隨機的（照今天各種張數出現的比例），這個順序「應該」出現幾次。
+    """
+    n = len(cont)
+    cnt = defaultdict(int)
+    for r in cont:
+        cnt[r["size"]] += 1
+    p = {k: v / n for k, v in cnt.items()} if n else {}
+    grams = {}
+    for L in range(SEQ_MIN, SEQ_MAX + 1):
+        g = defaultdict(lambda: [0, 0, 0, None, None, [0] * 5])
+        for i in range(n - L + 1):
+            w = cont[i:i + L]
+            key = "-".join(str(r["size"]) for r in w)
+            h = g[key]
+            h[0] += 1
+            sides = {r["s"] for r in w}
+            h[1] += sides == {"a"}
+            h[2] += sides == {"b"}
+            t = hhmm(w[0]["t"])
+            h[3] = h[3] or t
+            h[4] = t
+            h[5][min(4, w[0]["t"].hour - 9)] += 1
+        for key, h in g.items():
+            if h[0] < SEQ_KEEP:
+                continue
+            exp = (n - L + 1)
+            for s in key.split("-"):
+                exp *= p[int(s)]
+            grams[key] = h + [round(exp, 2)]
+    return grams, {str(k): v for k, v in sorted(cnt.items())}
+
+
+def seq_top(day):
+    """比「隨機」多出很多的順序：出現 ≥ SEQ_FLAG_N 次，排除全部同一個張數（例如 1-1-1-1）"""
+    out = []
+    for key, h in (day.get("seq") or {}).items():
+        parts = key.split("-")
+        if len(set(parts)) == 1 or h[0] < SEQ_FLAG_N or not h[6]:
+            continue
+        out.append({"seq": key, "n": h[0], "a": h[1], "b": h[2], "first": h[3], "last": h[4], "hours": h[5],
+                    "exp": h[6], "lift": round(h[0] / h[6], 1)})
+    out.sort(key=lambda x: -x["lift"])
+    # 去重：長順序如果只是「短順序後面多接一筆」，而短順序本身就夠明顯，只留短的；
+    #       短順序如果幾乎都是長順序的一部分，只留長的。
+    keep = []
+    for x in out:
+        if any(y["seq"] in x["seq"] and y["lift"] >= x["lift"] * 0.5 for y in out if y is not x and len(y["seq"]) < len(x["seq"])):
+            continue
+        if any(x["seq"] in y["seq"] and y["n"] >= x["n"] * 0.8 for y in out if y is not x and len(y["seq"]) > len(x["seq"])):
+            continue
+        keep.append(x)
+    return keep[:12]
+
+
 def flags(day, hist):
     """找出今天「不尋常」的地方，每一條都附白話說明。hist = 之前的日子（不含今天）"""
     out = []
+    for x in day.get("seq_top", []):
+        if x["lift"] >= SEQ_FLAG_LIFT:
+            side = "幾乎都是外盤（買方主動）" if x["a"] >= x["n"] * 0.6 else "幾乎都是內盤（賣方主動）" if x["b"] >= x["n"] * 0.6 else "買賣方向混合"
+            out.append({"k": "seq", "t": f"「{x['seq']}」這個連續張數順序出現 {x['n']} 次，是隨機的 {x['lift']} 倍",
+                        "d": f"如果每一筆張數都是隨機的，照今天各種張數的比例，它應該只出現約 {x['exp']:g} 次。{x['first']}–{x['last']} 之間，{side}。同一個順序一再出現，像是同一套程式用固定節奏拆單。"})
     for r in day["repeats"]:
         if not r["round"] and r["n"] >= REPEAT_FLAG:
             side = "多數是外盤（買方主動）" if r["a"] > r["b"] * 2 else "多數是內盤（賣方主動）" if r["b"] > r["a"] * 2 else "買賣方向混合"
@@ -228,11 +298,11 @@ def brokers(sym, date):
             j = get(url + urllib.parse.urlencode(q), tries=2)
         except Exception as e:
             print("分點資料拿不到:", e)
-            return None
+            return {"err": str(e)[:160]}
         rows = j.get("data") or []
         if not rows:
             print("分點資料是空的:", str(j)[:200])
-            return None
+            return {"err": str(j.get("msg") or j)[:160]}
         agg = defaultdict(lambda: [0, 0])
         for r in rows:
             name = r.get("securities_trader", "")
@@ -266,11 +336,14 @@ def main():
                 print(sym, meta, "成交筆數", len(rows))
                 if rows:
                     day = analyse(meta, rows)
+                    day["seq_top"] = seq_top(day)
                     hist = [v for k, v in sorted(store["days"].items()) if k < day["date"]]
                     day["flags"] = flags(day, hist)
                     day["brokers"] = brokers(sym, day["date"])
                     store["days"][day["date"]] = day
                     store["days"] = dict(sorted(store["days"].items())[-KEEP_DAYS:])
+                    for k in list(store["days"])[:-SEQ_DAYS]:
+                        store["days"][k].pop("seq", None)
                     print("大單", day["big"], "標記", [x["t"] for x in day["flags"]])
                 else:
                     status = {"ok": False, "msg": "富果今天沒有回傳成交資料（可能是休市日）"}
@@ -288,7 +361,7 @@ def render(pages, status):
     with open(os.path.join(ROOT, "ticks_template.html"), encoding="utf-8") as f:
         html = f.read()
     now = dt.datetime.now(TZ)
-    data = {"pages": pages, "status": status, "big": BIG, "repeat_min": REPEAT_MIN, "repeat_flag": REPEAT_FLAG, "gap_cv": GAP_CV}
+    data = {"pages": pages, "status": status, "big": BIG, "seq_n": SEQ_FLAG_N, "seq_lift": SEQ_FLAG_LIFT, "repeat_min": REPEAT_MIN, "repeat_flag": REPEAT_FLAG, "gap_cv": GAP_CV}
     html = html.replace("{{UPDATED}}", now.strftime("%m/%d %H:%M"))
     html = html.replace("{{DATA}}", json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/"))
     with open(os.path.join(ROOT, "ticks.html"), "w", encoding="utf-8") as f:
