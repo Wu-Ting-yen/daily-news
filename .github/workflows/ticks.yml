@@ -1,0 +1,40 @@
+name: 台積電大單規律
+
+on:
+  schedule:
+    - cron: "50 6 * * 1-5"    # 台北時間 週一到週五 14:50（收盤後）
+    - cron: "40 11 * * 1-5"   # 台北時間 19:40 備援（GitHub 排程常延遲或漏跑）
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-g1s1mu]
+    paths: [ticks.py, ticks_template.html, .github/workflows/ticks.yml]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ticks
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 抓逐筆成交、分析大單規律
+        env:
+          FUGLE_API_KEY: ${{ secrets.FUGLE_API_KEY }}
+          FINMIND_TOKEN: ${{ secrets.FINMIND_TOKEN }}
+        run: python ticks.py
+      - name: 儲存
+        run: |
+          git config user.name "news-bot"
+          git config user.email "news-bot@users.noreply.github.com"
+          git add -A data/ticks ticks.html
+          git diff --cached --quiet && exit 0
+          git commit -m "大單規律 $(TZ=Asia/Taipei date '+%m/%d %H:%M')"
+          for i in 1 2 3; do git pull --rebase -X theirs -q && git push && break; git rebase --abort 2>/dev/null; sleep 5; done

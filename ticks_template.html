@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>台積電大單規律</title>
+<meta name="theme-color" content="#ecebe6">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@500;700&family=Cormorant+Garamond:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* 米白灰泥 × 霧藍 × 銅 */
+  --plaster:#ecebe6;--plaster2:#e2e0d9;--card:#fbfaf7e6;--text:#2b3440;--sub:#7c8590;--line:#d9d7cf;
+  --fog:#8ea3b6;--fog2:#b9c7d4;--fogdeep:#5f7487;--copper:#8b5a3c;--copper2:#b07a55;
+  --shadow:0 1px 1px #3a33280a,0 6px 18px #3a33280f;
+  --grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .33 0 0 0 0 .3 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --stucco:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='s'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.045' numOctaves='4' seed='7'/%3E%3CfeDiffuseLighting lighting-color='%23fff' surfaceScale='2.2'%3E%3CfeDistantLight azimuth='225' elevation='52'/%3E%3C/feDiffuseLighting%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23s)'/%3E%3C/svg%3E");
+}
+@media (prefers-color-scheme:dark){:root{
+  --plaster:#1d2127;--plaster2:#171a1f;--card:#252a31e6;--text:#e7e4dc;--sub:#9aa1a9;--line:#343a43;
+  --fog:#7f95a9;--fog2:#4a5a6a;--fogdeep:#a9bccd;--copper:#c98f66;--copper2:#d9a47e;--shadow:none;
+}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;color:var(--text);background:var(--plaster);
+  font-family:"Noto Sans TC",-apple-system,"PingFang TC",sans-serif;font-size:16px;line-height:1.6;letter-spacing:.02em}
+body::before{content:"";position:fixed;inset:0;z-index:-1;background:var(--grain);opacity:.18;pointer-events:none}
+
+/* 頂部：灰泥牆浮雕 + 霧藍果凍條紋 */
+.navwrap{position:sticky;top:0;z-index:5;padding-top:env(safe-area-inset-top);
+  background:var(--stucco) center/300px,var(--plaster);background-blend-mode:multiply;box-shadow:0 1px 0 var(--line),0 8px 20px -12px #3a332833}
+@media (prefers-color-scheme:dark){.navwrap{background:var(--stucco) center/300px,#2a2f36;background-blend-mode:soft-light}}
+header.hero{padding-top:env(safe-area-inset-top);
+  background:var(--stucco) center/300px,var(--plaster);background-blend-mode:multiply;
+  box-shadow:0 1px 0 var(--line),0 8px 20px -12px #3a332833}
+@media (prefers-color-scheme:dark){header.hero{background:var(--stucco) center/300px,#2a2f36;background-blend-mode:soft-light}}
+.top{display:flex;align-items:flex-end;justify-content:space-between;padding:16px 20px 12px}
+.brand{display:flex;flex-direction:column;line-height:1.1}
+.brand small{font:600 12px "Cormorant Garamond",serif;letter-spacing:.38em;color:var(--fogdeep);margin-bottom:6px}
+h1{margin:0;font:700 26px "Noto Serif TC",serif;letter-spacing:.12em;color:var(--text)}
+h1 i{font-style:normal;color:var(--copper)}
+.upd{font:500 12px "Cormorant Garamond","Noto Sans TC",serif;color:var(--sub);letter-spacing:.06em;text-align:right}
+.stripe{height:6px;background:repeating-linear-gradient(90deg,var(--fog) 0 14px,var(--fog2) 14px 22px,#6f7f8f 22px 23px,var(--fog2) 23px 34px);opacity:.75}
+nav{display:flex;gap:8px;overflow-x:auto;padding:12px 16px;scrollbar-width:none;
+  background:linear-gradient(180deg,#ffffff55,#ffffff00)}
+@media (prefers-color-scheme:dark){nav{background:none}}
+nav::-webkit-scrollbar{display:none}
+main{max-width:720px;margin:0 auto;padding:16px 16px calc(48px + env(safe-area-inset-bottom))}
+@keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+a{color:inherit;text-decoration:none}
+.back{font:500 12.5px "Noto Sans TC",sans-serif;color:var(--fogdeep);border:1px solid var(--line);border-radius:999px;padding:4px 11px;background:#ffffff8c;white-space:nowrap}
+@media (prefers-color-scheme:dark){.back{background:#ffffff0d}}
+.mk{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:0 16px 14px}
+.mk>div{border-radius:14px;padding:10px 12px;background:#ffffff8f;border:1px solid #ffffffb0;backdrop-filter:blur(6px);box-shadow:0 4px 14px -8px #3a332840;min-width:0}
+@media (prefers-color-scheme:dark){.mk>div{background:#ffffff10;border-color:#ffffff18}}
+.mk b{display:block;font:600 26px/1.15 "Cormorant Garamond",serif;color:var(--text);margin-top:2px}
+.mk small{font-size:12px;color:var(--sub)}
+@media (max-width:560px){.mk{grid-template-columns:repeat(2,1fr)}}
+.up{color:#b0453a!important}.down{color:#3f7a5a!important}
+.lead{font:500 14px/1.7 "Noto Serif TC",serif;color:var(--sub);margin:4px 2px 14px}
+.card{background:var(--card);backdrop-filter:blur(4px);border-radius:18px;box-shadow:var(--shadow);
+  border:1px solid #ffffffaa;margin-bottom:12px;overflow:hidden;position:relative}
+@media (prefers-color-scheme:dark){.card{border-color:var(--line)}}
+summary{list-style:none;padding:11px 18px;font-size:13px;color:var(--sub);cursor:pointer;display:flex;justify-content:space-between;align-items:center}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"＋";color:var(--copper);font-size:15px}
+details[open] summary::after{content:"－"}
+
+.navlink{flex:none;border:1px solid var(--line);border-radius:999px;padding:6px 14px;font:500 14px "Noto Sans TC",sans-serif;color:var(--fogdeep);background:#ffffff8c;display:flex;align-items:center;backdrop-filter:blur(6px);white-space:nowrap}
+.navlink.back{color:var(--copper)}
+@media (prefers-color-scheme:dark){.navlink{background:#ffffff0d}}
+.mk b small{font:500 14px "Noto Sans TC",sans-serif;color:var(--sub);margin-left:1px}
+.mk .t{color:var(--copper)!important}.mk .o{color:var(--fogdeep)!important}
+.card{padding:16px 18px}
+.card h2{margin:0 0 4px;font:700 18px/1.4 "Noto Serif TC",serif;letter-spacing:.08em;display:flex;align-items:baseline;gap:8px}
+.card h2 em{font:600 13px "Cormorant Garamond",serif;font-style:normal;color:var(--sub);letter-spacing:.2em}
+.card .lead{margin:0 0 12px;font-size:13.5px}
+.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12.5px;color:var(--sub);margin:0 0 8px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:4px}
+.legend i.ln{height:3px;border-radius:2px;vertical-align:3px;width:16px}
+/* 每月橫條 */
+.mrow{display:grid;grid-template-columns:54px 1fr 58px;align-items:center;gap:8px;margin:7px 0}
+.mrow .ml{font:600 15px "Cormorant Garamond",serif;color:var(--sub);letter-spacing:.04em}
+.mrow .bar{display:flex;height:30px;border-radius:8px;overflow:hidden;background:var(--plaster2)}
+.mrow .bar span{display:flex;align-items:center;justify-content:center;font-size:11.5px;color:#fff;white-space:nowrap;overflow:hidden;min-width:0}
+.mrow .bar .bt{background:linear-gradient(180deg,#ffffff22,#0000),var(--copper)}
+.mrow .bar .bo{background:linear-gradient(180deg,#ffffff22,#0000),repeating-linear-gradient(90deg,var(--fog) 0 8px,#9fb2c3 8px 13px)}
+.mrow .mv{font:600 20px "Cormorant Garamond",serif;text-align:right}
+.mrow .mv small{display:block;font:500 11px "Noto Sans TC",sans-serif;color:var(--sub);line-height:1}
+/* 圖表 */
+.chart{position:relative;margin:0 -6px}
+.chart svg{display:block;width:100%;height:auto;overflow:visible;touch-action:pan-y}
+.tip{position:absolute;top:0;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px 9px;font-size:12px;line-height:1.55;box-shadow:0 6px 16px -8px #3a332860;white-space:nowrap;display:none;z-index:2}
+.tip b{font:600 13px "Cormorant Garamond",serif;color:var(--sub);letter-spacing:.04em}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;margin:0 0 8px}
+.seg button{border:0;background:none;padding:4px 12px;font:500 12.5px "Noto Sans TC",sans-serif;color:var(--sub);cursor:pointer}
+.seg button.on{background:var(--fog);color:#fff}
+/* 表格 */
+.tw{overflow-x:auto;margin:10px -4px 0}
+table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+th{font-weight:500;color:var(--sub);font-size:12px;text-align:right;padding:6px 6px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{text-align:right;padding:6px 6px;border-bottom:1px dashed var(--line);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+td.t{color:var(--copper)}td.o{color:var(--fogdeep)}td b{font-weight:600}
+details.all{margin-top:10px;border-top:1px solid var(--line)}
+details.all summary{padding:10px 0}
+.how{font-size:13.5px;line-height:1.8;color:var(--text)}
+.how p{margin:0 0 8px}.how b{color:var(--copper);font-weight:500}
+.foot{text-align:center;font-size:12px;color:var(--sub);margin-top:20px}
+/* 大單規律 */
+.warn{border-left:3px solid var(--copper);padding:10px 14px;background:#b07a5512;border-radius:10px;font-size:13.5px;line-height:1.7;margin:0 0 12px}
+.flag{display:flex;gap:10px;padding:10px 0;border-bottom:1px dashed var(--line)}
+.flag:last-child{border-bottom:0}
+.flag i{flex:none;width:26px;height:26px;border-radius:8px;display:grid;place-items:center;font-style:normal;font-size:13px;color:#fff;background:var(--copper)}
+.flag b{display:block;font:600 15px/1.5 "Noto Serif TC",serif}
+.flag p{margin:2px 0 0;font-size:13px;color:var(--sub);line-height:1.65}
+.empty{color:var(--sub);font-size:13.5px;margin:6px 0}
+.q{display:flex;gap:8px;margin:4px 0 10px}
+.q input{flex:1;min-width:0;border:1px solid var(--line);border-radius:999px;padding:8px 14px;font:500 15px "Noto Sans TC",sans-serif;background:#ffffffb0;color:var(--text)}
+@media (prefers-color-scheme:dark){.q input{background:#ffffff10}}
+.q button{border:0;border-radius:999px;padding:8px 16px;font:500 14px "Noto Sans TC",sans-serif;color:#fff;background:var(--copper);cursor:pointer}
+.qres{font-size:13.5px;line-height:1.8}
+.qres b{color:var(--copper);font-weight:600}
+select{border:1px solid var(--line);border-radius:999px;padding:5px 12px;font:500 13px "Noto Sans TC",sans-serif;background:#ffffffb0;color:var(--text)}
+@media (prefers-color-scheme:dark){select{background:#ffffff10}}
+.prow{display:grid;grid-template-columns:70px 1fr 92px;gap:8px;align-items:center;margin:6px 0;font-size:13px}
+.prow .px{font:600 17px "Cormorant Garamond",serif}
+.prow .bar{height:20px;border-radius:6px;background:var(--plaster2);overflow:hidden}
+.prow .bar span{display:block;height:100%;background:linear-gradient(180deg,#ffffff22,#0000),var(--copper)}
+.prow .v{text-align:right;color:var(--sub);font-variant-numeric:tabular-nums}
+.tag{display:inline-block;font-size:11px;padding:0 6px;border-radius:6px;background:var(--copper);color:#fff;margin-left:4px;vertical-align:1px}
+.tag.f{background:var(--fog)}
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="top">
+    <div class="brand"><small>BLOCK TRADES · 2330</small><h1>台積電<i>大單規律</i></h1></div>
+    <div class="upd">UPDATED<br>{{UPDATED}}</div>
+  </div>
+  <div class="mk" id="mk"></div>
+  <div class="stripe"></div>
+</header>
+<div class="navwrap"><nav>
+  <a class="navlink back" href="./">← 新聞</a><a class="navlink back" href="stocks.html">台股分析</a>
+  <a class="navlink" href="#flags">今天的規律</a><a class="navlink" href="#query">查數字</a><a class="navlink" href="#time">時段</a><a class="navlink" href="#repeat">重複張數</a><a class="navlink" href="#price">價位</a><a class="navlink" href="#hist">每天紀錄</a><a class="navlink" href="#how">怎麼算</a>
+</nav></div>
+<main>
+<div class="warn">這裡只看得到「幾點幾分、什麼價、成交幾張、是買方還是賣方主動」，<b>看不到是誰下的單</b>。所以不能證明是國安基金，只能找出「像是同一個大戶在有計畫地買賣」的痕跡。</div>
+<p class="lead" id="lead"></p>
+<div id="daysel" style="margin:-4px 2px 12px"></div>
+
+<div class="card" id="flags">
+  <h2>今天的可疑規律<em>PATTERNS</em></h2>
+  <p class="lead">程式自動檢查四種常見的大戶痕跡：重複出現的奇怪張數、固定間隔下單、大單集中在某個價位、尾盤集合競價特別大。有符合才會列出來。</p>
+  <div id="flist"></div>
+</div>
+
+<div class="card" id="query">
+  <h2>查一個數字<em>LOOK UP</em></h2>
+  <p class="lead">聽說有人用「1113」下單？輸入數字，看它今天以「張數」出現幾次、在這個「價位」成交多少張。</p>
+  <div class="q"><input id="qi" inputmode="decimal" placeholder="例如 1113" value="1113"><button id="qb">查</button></div>
+  <div class="qres" id="qr"></div>
+</div>
+
+<div class="card" id="time">
+  <h2>大單在什麼時候進場<em>BY TIME</em></h2>
+  <p class="lead" id="tlead"></p>
+  <div class="legend"><span><i style="background:#b0453a"></i>大單外盤（買方主動）</span><span><i style="background:#3f7a5a"></i>大單內盤（賣方主動）</span><span><i class="ln" style="background:var(--fog)"></i>全部成交量</span></div>
+  <div class="chart" id="tchart"><div class="tip"></div></div>
+</div>
+
+<div class="card" id="repeat">
+  <h2>重複出現的張數<em>REPEATS</em></h2>
+  <p class="lead" id="rlead"></p>
+  <div class="tw"><table id="rtable"></table></div>
+</div>
+
+<div class="card" id="price">
+  <h2>大單集中在哪些價位<em>PRICE</em></h2>
+  <p class="lead">每個價位上大單（單筆 ≥ <span class="bigth"></span> 張）成交了幾張，右邊括號是這個價位全部成交張數。</p>
+  <div id="plist"></div>
+</div>
+
+<div class="card" id="size">
+  <h2>單筆大小分佈<em>SIZE MIX</em></h2>
+  <p class="lead">把今天每一筆成交依張數分組。外盤＝成交在賣方報價（買方主動去買），內盤＝成交在買方報價（賣方主動去賣）。</p>
+  <div class="tw"><table id="btable"></table></div>
+</div>
+
+<div class="card" id="broker">
+  <h2>公股券商分點<em>BROKERS</em></h2>
+  <div id="blist"></div>
+</div>
+
+<div class="card" id="hist">
+  <h2>每天紀錄<em>HISTORY</em></h2>
+  <p class="lead">長期追蹤：每天的大單淨主動買賣和尾盤比例。點日期可以切換上面的分析。</p>
+  <div class="tw"><table id="htable"></table></div>
+</div>
+
+<div class="card how" id="how">
+  <h2>怎麼算的<em>HOW</em></h2>
+  <p><b>資料</b>：每天收盤後用富果（Fugle）行情 API 抓台積電當天每一筆成交（時間、價格、張數、當時的最佳買價和賣價）。富果規定原始資料不能公開轉給別人，所以網頁上只放算好的結果，不放逐筆明細。只有當天的資料抓得到，所以從開始執行那天起才會累積紀錄。</p>
+  <p><b>外盤／內盤</b>：成交價 ≥ 當時的最佳賣價＝外盤（買方主動吃掉賣單），成交價 ≤ 最佳買價＝內盤（賣方主動），其他（例如開盤、收盤集合競價）不分方向。</p>
+  <p><b>大單</b>＝單筆成交 ≥ <span class="bigth"></span> 張（台積電約 1 億元以上）。<b>大單淨主動買</b>＝大單外盤張數 − 大單內盤張數。開盤第一筆和 13:30 收盤集合競價是很多人的單一起撮合，不算進大單。</p>
+  <p><b>重複張數</b>：只看單筆 ≥ <span class="rmin"></span> 張的成交，統計每種張數出現幾次。像 50、100、200 這種整數大家都會用，不算可疑；像 137、1113 這種不整齊的數字出現 ≥ <span class="rflag"></span> 次才標記。注意：一張大單如果一次吃掉好幾個價位，交易所會記成好幾筆，所以「一筆成交」不一定等於「一張委託單」。</p>
+  <p><b>間隔規律</b>：同一種張數每兩次出現之間隔幾秒，算平均和標準差。標準差 ÷ 平均（變異係數）＜ <span class="gcv"></span> 就代表間隔很固定，像程式定時下單。</p>
+  <p><b>價位集中</b>：最多大單成交的價位，如果占全部大單 25% 以上就標記。</p>
+  <p><b>尾盤集合競價</b>：13:25–13:30 不連續撮合，13:30 一次成交。占全天比例 ≥ 最近 20 天平均的 1.5 倍（而且 ≥ 3%）就標記。<b>大單淨買異常</b>：今天的大單淨主動買賣離最近 20 天平均超過 2 個標準差就標記。這兩項需要累積至少 5 天資料。</p>
+  <p><b>公股券商分點</b>：國安基金通常透過公股券商（臺銀、土銀、合庫、第一金、華南永昌、兆豐、彰銀、台企銀）下單。分點資料證交所網站要輸入驗證碼才能看，沒辦法每天自動抓；如果之後有付費的分點資料來源，這一區會自動顯示。即使看到公股券商大買，也可能是它們自己的客戶，不一定是國安基金。</p>
+</div>
+<p class="foot">每個交易日收盤後更新・資料來源 富果 Fugle・不是投資建議</p>
+</main>
+<script>
+var D={{DATA}};
+(function(){
+var css=getComputedStyle(document.documentElement);
+function cv(n){return css.getPropertyValue(n).trim()}
+var C={fog:cv('--fog'),line:cv('--line'),sub:cv('--sub'),up:'#b0453a',dn:'#3f7a5a'};
+function $(id){return document.getElementById(id)}
+function n0(v){return v==null?'—':Math.round(v).toLocaleString('en-US')}
+function sg(v){return v==null?'—':(v>0?'+':'')+n0(v)}
+function cls(v){return !v?'':(v>0?'up':'down')}
+function md(s){return +s.slice(5,7)+'/'+ +s.slice(8,10)}
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+document.querySelectorAll('.bigth').forEach(function(e){e.textContent=D.big});
+document.querySelectorAll('.rmin').forEach(function(e){e.textContent=D.repeat_min});
+document.querySelectorAll('.rflag').forEach(function(e){e.textContent=D.repeat_flag});
+document.querySelectorAll('.gcv').forEach(function(e){e.textContent=D.gap_cv});
+var P=D.pages['2330']||{days:{}};
+var dates=Object.keys(P.days).sort();
+if(!dates.length){
+  $('lead').innerHTML=D.status.ok?'還沒有資料，第一次收盤後執行完就會出現。':'還沒有資料：'+esc(D.status.msg)+'。';
+  ['flags','query','time','repeat','price','size','broker','hist'].forEach(function(id){$(id).style.display='none'});
+  return;
+}
+if(!D.status.ok)$('lead').insertAdjacentHTML('afterend','<p class="warn">最近一次更新有問題：'+esc(D.status.msg)+'。下面是之前成功的資料。</p>');
+var cur=dates[dates.length-1];
+var sel='<select id="ds">'+dates.slice().reverse().map(function(d){return '<option value="'+d+'">'+d+'</option>'}).join('')+'</select>';
+$('daysel').innerHTML='<span style="font-size:13px;color:var(--sub)">看哪一天：</span>'+sel;
+$('ds').onchange=function(){show(this.value)};
+
+function show(d){
+  cur=d;$('ds').value=d;
+  var X=P.days[d],B=X.big;
+  $('mk').innerHTML='<div><small>收盤價</small><b>'+X.close+'</b></div>'+
+    '<div><small>全天成交</small><b>'+n0(X.total)+'<small>張</small></b></div>'+
+    '<div><small>大單淨主動買</small><b class="'+cls(B.net)+'">'+sg(B.net)+'<small>張</small></b></div>'+
+    '<div><small>尾盤集合競價</small><b>'+X.close_auc_pct+'<small>%</small></b></div>';
+  $('lead').innerHTML=md(d)+' 台積電一共成交 '+n0(X.n)+' 筆、'+n0(X.total)+' 張，收在 '+X.close+' 元（最高 '+X.high+'、最低 '+X.low+'）。'+
+    '其中單筆 ≥ '+B.th+' 張的大單有 '+B.n+' 筆、'+n0(B.vol)+' 張（占 '+B.pct+'%）；大單裡買方主動 '+n0(B.a)+' 張、賣方主動 '+n0(B.b)+' 張，'+
+    (B.net>0?'<b>買方比較積極</b>':B.net<0?'<b>賣方比較積極</b>':'買賣差不多')+'。';
+  // flags
+  var F=X.flags||[];
+  var ic={repeat:'重',gap:'時',price:'價',close:'尾',net:'淨'};
+  $('flist').innerHTML=F.length?F.map(function(f){return '<div class="flag"><i>'+(ic[f.k]||'!')+'</i><div><b>'+esc(f.t)+'</b><p>'+esc(f.d)+'</p></div></div>'}).join(''):
+    '<p class="empty">今天沒有找到明顯的規律。大單看起來是很多不同的人各自下的。</p>';
+  query();
+  // time chart
+  var T=X.by_time;
+  $('tlead').innerHTML='每 10 分鐘一格。往上的紅色是大單外盤（買方主動）張數、往下的綠色是大單內盤（賣方主動），淡藍線是這 10 分鐘全部成交張數。不含開盤第一筆和收盤集合競價（尾盤集合競價 '+n0(X.close_auc)+' 張，另外看上面的數字）。';
+  drawTime(T);
+  // repeats
+  var R=X.repeats||[];
+  $('rlead').innerHTML='只看單筆 ≥ '+D.repeat_min+' 張、而且出現 3 次以上的張數，依「張數 × 次數」排序。<span class="tag">可疑</span>＝不整齊的數字出現 ≥ '+D.repeat_flag+' 次，<span class="tag f">規律</span>＝間隔很固定。';
+  $('rtable').innerHTML='<tr><th>張數</th><th>次數</th><th>外盤/內盤</th><th>時間</th><th>平均間隔</th><th>價格</th></tr>'+
+    (R.length?R.map(function(r){
+      var sus=!r.round&&r.n>=D.repeat_flag,reg=r.cv!=null&&r.cv<D.gap_cv&&r.n>=D.repeat_flag;
+      var g=r.gap>=60?Math.floor(r.gap/60)+'分'+(r.gap%60)+'秒':r.gap+'秒';
+      return '<tr><td><b>'+r.size+'</b>'+(sus?'<span class="tag">可疑</span>':'')+(reg?'<span class="tag f">規律</span>':'')+'</td><td>'+r.n+'</td><td>'+r.a+' / '+r.b+'</td><td>'+r.first+'–'+r.last+'</td><td>'+g+(r.cv!=null?' <small style="color:var(--sub)">('+r.cv+')</small>':'')+'</td><td>'+(r.px[0]==r.px[1]?r.px[0]:r.px[0]+'–'+r.px[1])+'</td></tr>'
+    }).join(''):'<tr><td colspan=6 class="empty">沒有重複 3 次以上的大張數</td></tr>');
+  // prices
+  var PB=X.price_big||[],mx=PB.length?PB[0].vol:1;
+  $('plist').innerHTML=PB.length?PB.map(function(p){return '<div class="prow"><span class="px">'+p.price+'</span><div class="bar"><span style="width:'+(p.vol/mx*100)+'%"></span></div><span class="v">'+n0(p.vol)+' 張 '+p.share+'%<br><small>('+n0(p.all)+')</small></span></div>'}).join(''):'<p class="empty">今天沒有大單</p>';
+  // buckets
+  $('btable').innerHTML='<tr><th>單筆大小</th><th>筆數</th><th>張數</th><th>占全天</th><th>外盤</th><th>內盤</th><th>淨主動買</th></tr>'+
+    X.buckets.map(function(b){return '<tr><td>'+b.label+'</td><td>'+n0(b.n)+'</td><td>'+n0(b.vol)+'</td><td>'+(X.total?(b.vol/X.total*100).toFixed(1):0)+'%</td><td>'+n0(b.a)+'</td><td>'+n0(b.b)+'</td><td class="'+cls(b.a-b.b)+'">'+sg(b.a-b.b)+'</td></tr>'}).join('');
+  // brokers
+  var BR=X.brokers;
+  $('blist').innerHTML=BR&&BR.gov&&BR.gov.length?'<p class="lead">公股券商今天合計買賣超 <b class="'+cls(BR.net)+'">'+sg(BR.net)+'</b> 張。</p><div class="tw"><table><tr><th>分點</th><th>買進</th><th>賣出</th><th>買賣超</th></tr>'+
+    BR.gov.map(function(g){return '<tr><td>'+esc(g.name)+'</td><td>'+n0(g.buy)+'</td><td>'+n0(g.sell)+'</td><td class="'+cls(g.net)+'">'+sg(g.net)+'</td></tr>'}).join('')+'</table></div>':
+    '<p class="lead">目前拿不到每天的券商分點資料（證交所要輸入驗證碼，免費 API 也沒有），所以這區先空著。想查可以到證交所「買賣日報表查詢」手動看台積電今天哪些分點買最多，對照臺銀、土銀、合庫、第一金、華南永昌、兆豐、彰銀、台企銀這幾家公股券商。<br><a href="https://bsr.twse.com.tw/bshtm/" target="_blank" rel="noopener" style="color:var(--copper)">證交所買賣日報表 ↗</a></p>';
+  // history
+  $('htable').innerHTML='<tr><th>日期</th><th>收盤</th><th>成交張數</th><th>大單淨主動買</th><th>尾盤占比</th><th>可疑規律</th></tr>'+
+    dates.slice().reverse().map(function(k){var h=P.days[k];return '<tr'+(k==d?' style="background:#b07a5514"':'')+'><td><a href="#flags" data-d="'+k+'" style="color:var(--copper)">'+md(k)+'</a></td><td>'+h.close+'</td><td>'+n0(h.total)+'</td><td class="'+cls(h.big.net)+'">'+sg(h.big.net)+'</td><td>'+h.close_auc_pct+'%</td><td>'+((h.flags||[]).length||'—')+'</td></tr>'}).join('');
+  document.querySelectorAll('#htable a').forEach(function(a){a.onclick=function(){show(a.dataset.d)}});
+}
+
+function query(){
+  var X=P.days[cur],v=$('qi').value.trim();
+  if(!v){$('qr').innerHTML='';return}
+  var num=parseFloat(v);if(isNaN(num)){$('qr').innerHTML='請輸入數字';return}
+  var out=[];
+  var h=X.size_hist[String(Math.round(num))];
+  if(Number.isInteger(num)&&num>=10){
+    out.push(h?'<b>'+num+' 張</b>：今天出現 '+h[0]+' 次（外盤 '+h[1]+'、內盤 '+h[2]+'），第一次 '+h[3]+'、最後一次 '+h[4]+'。'+(h[0]>=D.repeat_flag&&num%10?' 次數偏多，值得注意。':''):'<b>'+num+' 張</b>：今天沒有剛好這個張數的成交。');
+  }
+  var pk=Object.keys(X.price_all).find(function(k){return Math.abs(parseFloat(k)-num)<1e-6});
+  out.push(pk?'<b>'+num+' 元</b>：今天在這個價位成交 '+n0(X.price_all[pk])+' 張（占全天 '+(X.price_all[pk]/X.total*100).toFixed(1)+'%）'+(function(){var b=(X.price_big||[]).find(function(p){return Math.abs(p.price-num)<1e-6});return b?'，其中大單 '+n0(b.vol)+' 張':''})()+'。':
+    '<b>'+num+' 元</b>：今天沒有在這個價位成交（今天價格在 '+X.low+'–'+X.high+' 之間）。');
+  $('qr').innerHTML=out.join('<br>');
+}
+$('qb').onclick=query;$('qi').onkeydown=function(e){if(e.key==='Enter')query()};
+
+function drawTime(T){
+  var W=640,H=240,pl=8,pr=8,mid=120,box=$('tchart');
+  var mxb=1,mxv=1;T.forEach(function(t){mxb=Math.max(mxb,t[2],t[3]);mxv=Math.max(mxv,t[1])});
+  var bw=(W-pl-pr)/Math.max(T.length,1),s='<svg viewBox="0 0 '+W+' '+(H+18)+'">';
+  s+='<line x1="0" x2="'+W+'" y1="'+mid+'" y2="'+mid+'" stroke="'+C.line+'"/>';
+  var pts=[];
+  T.forEach(function(t,i){
+    var x=pl+i*bw,ha=t[2]/mxb*(mid-14),hb=t[3]/mxb*(mid-14);
+    s+='<rect x="'+(x+1.5)+'" y="'+(mid-ha)+'" width="'+(bw-3)+'" height="'+ha+'" rx="2" fill="'+C.up+'"/>';
+    s+='<rect x="'+(x+1.5)+'" y="'+mid+'" width="'+(bw-3)+'" height="'+hb+'" rx="2" fill="'+C.dn+'"/>';
+    pts.push((x+bw/2).toFixed(1)+','+(H-6-t[1]/mxv*(H-20)).toFixed(1));
+    if(t[0].slice(3)=='00')s+='<text x="'+x+'" y="'+(H+14)+'" font-size="11" fill="'+C.sub+'">'+t[0]+'</text>';
+  });
+  s+='<polyline points="'+pts.join(' ')+'" fill="none" stroke="'+C.fog+'" stroke-width="1.6" opacity=".8"/>';
+  T.forEach(function(t,i){s+='<rect data-i="'+i+'" x="'+(pl+i*bw)+'" y="0" width="'+bw+'" height="'+H+'" fill="transparent"/>'});
+  s+='</svg>';
+  box.innerHTML='<div class="tip"></div>'+s;
+  var tip=box.querySelector('.tip');
+  box.querySelectorAll('rect[data-i]').forEach(function(r){
+    function on(){var t=T[+r.dataset.i];tip.style.display='block';tip.innerHTML='<b>'+t[0]+'</b><br>大單外盤 '+n0(t[2])+' 張<br>大單內盤 '+n0(t[3])+' 張<br>全部成交 '+n0(t[1])+' 張';
+      var x=(+r.getAttribute('x'))/W*box.clientWidth;tip.style.left=Math.min(Math.max(0,x-60),box.clientWidth-140)+'px'}
+    r.addEventListener('mouseenter',on);r.addEventListener('touchstart',on,{passive:true});
+    r.addEventListener('mouseleave',function(){tip.style.display='none'});
+  });
+}
+show(cur);
+})();
+</script>
+</body>
+</html>
