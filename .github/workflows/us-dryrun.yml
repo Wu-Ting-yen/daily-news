@@ -18,13 +18,7 @@ jobs:
         env:
           PUSH: "0"
         run: |
-          python -u - <<'PY'
-          import json, us_screener as u, datetime as dt
-          for s in ("AAPL","MSFT","TSM","^GSPC","^VIX"):
-              for q in ("range=1y&interval=1d","range=2y&interval=1d","range=5d&interval=1d"):
-                  j=u.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{u.urllib.parse.quote(s)}?{q}")
-                  r=j["chart"]["result"][0]; k=r["indicators"]["quote"][0]
-                  print("RAW",s,q,[(dt.datetime.fromtimestamp(t,dt.timezone.utc).strftime("%m-%d %H:%M"),k["close"][i],k["low"][i],k["volume"][i]) for i,t in enumerate(r["timestamp"])][-5:], {x:r["meta"].get(x) for x in ("chartPreviousClose","previousClose","regularMarketPrice","regularMarketTime")})
-              h,_=u.yahoo(s,"3mo","1h")
-              print("HR",s,[(b["d"],b["t"],round(b["c"],2),round(b["l"],2),b["v"]) for b in h if b["d"]>="2026-12-21"])
-          PY
+          time python -u us_screener.py
+          git status --short
+          tar czf out.tgz usstocks.html data/us_stocks.json data/us_history data/us_signals.json
+          echo "B64BEGIN"; base64 -w 1000 out.tgz; echo "B64END"

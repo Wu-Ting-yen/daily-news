@@ -163,6 +163,21 @@ def yahoo(sym, rng="1y", interval="1d"):
         return [], {}
 
 
+def fill_gaps(daily, hourly):
+    """Yahoo 日線偶爾會漏掉中間某一天（那天是空的），漲跌幅就會變成跟前兩天比。
+    用同一天的 60 分鐘線補一根（收盤價可能跟官方差一點點，標 est）"""
+    if not daily:
+        return daily
+    have = {b["d"] for b in daily}
+    gap = {}
+    for b in hourly:
+        if daily[0]["d"] < b["d"] < daily[-1]["d"] and b["d"] not in have and "09:30" <= b["t"] <= "16:00" and b["h"] and b["l"]:
+            gap.setdefault(b["d"], []).append(b)
+    new = [{"d": d, "t": "09:30", "o": x[0]["o"], "h": max(b["h"] for b in x), "l": min(b["l"] for b in x), "c": x[-1]["c"],
+            "v": sum(b["v"] for b in x), "est": True} for d, x in gap.items()]
+    return sorted(daily + new, key=lambda b: b["d"])
+
+
 def cboe(sym):
     s = sym.replace("/", ".")
     j = get(f"https://cdn.cboe.com/api/global/delayed_quotes/options/{s}.json")
@@ -593,10 +608,12 @@ def backfill(stocks, date):
     have = hist_days()
     if not have:
         return []
+    est = {d for d in have[-30:] if any(x.get("est") for x in load(f"data/us_history/{d}.json", {}).values())}
     count = {}
     for s in stocks:
         for b in s["daily"]:
-            if have[0] < b["d"] < date and b["d"] not in have:
+            # 沒紀錄的要補；之前用 60 分鐘線估的，等 Yahoo 補上正式收盤價就換掉
+            if have[0] < b["d"] < date and (b["d"] not in have or (b["d"] in est and not b.get("est"))):
                 count[b["d"]] = count.get(b["d"], 0) + 1
     missing = sorted(d for d, n in count.items() if n * 2 > len(stocks))
     if not missing:
@@ -608,6 +625,7 @@ def backfill(stocks, date):
         if not daily or not hourly:
             failed.append(s["sym"])
             continue
+        daily = fill_gaps(daily, hourly)
         for d in missing:
             day = [b for b in daily if months_before(d, 12) < b["d"] <= d]
             hr = [b for b in hourly if months_before(d, 3) < b["d"] <= d]
@@ -616,6 +634,8 @@ def backfill(stocks, date):
             px = round(day[-1]["c"], 2)
             fl = floors(px, vprofile(hr if len(hr) > 100 else day[-63:]), vprofile(day, 30), None)
             out[d][s["sym"]] = dict(snap({"price": px, "low": day[-1]["l"], "floors": fl}), backfill=True)
+            if day[-1].get("est"):
+                out[d][s["sym"]]["est"] = True
         time.sleep(0.5)
     if failed:   # 有股票抓不到就先不存，免得留下缺一角的紀錄；下次更新會再補
         print("backfill 先不補，抓不到股價：", failed, file=sys.stderr)
@@ -1156,7 +1176,7 @@ def main():
 
     mkt = {}
     for k, sym in (("spx", "^GSPC"), ("ixic", "^IXIC"), ("vix", "^VIX")):
-        d, _ = yahoo(sym, "1mo")
+        d = fill_gaps(yahoo(sym, "1mo")[0], yahoo(sym, "1mo", "1h")[0])
         if len(d) >= 2:
             mkt[k] = {"last": d[-1]["c"], "chg": round((d[-1]["c"] / d[-2]["c"] - 1) * 100, 2)}
 
@@ -1169,6 +1189,7 @@ def main():
             print("no price", u["sym"], file=sys.stderr)
             continue
         hourly, _ = yahoo(ysym(u["sym"]), "3mo", "1h")
+        daily = fill_gaps(daily, hourly)
         last_date = max(last_date or "", daily[-1]["d"])
         cs = [b["c"] for b in daily]
         s = dict(u, zh=ZH.get(u["sym"], u["name"].split()[0]), en=u["name"], daily=daily, price=round(cs[-1], 2),
