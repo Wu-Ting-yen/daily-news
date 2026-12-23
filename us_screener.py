@@ -41,24 +41,43 @@ ZH = {"AAPL": "蘋果", "MSFT": "微軟", "NVDA": "輝達", "GOOG": "Google", "A
 
 # ───────────────────────── 抓資料 ─────────────────────────
 
-def get(url, tries=3, timeout=40):
+FAILS = {}        # 各來源連續失敗幾次
+MAX_FAILS = 3     # 同一個來源連續 3 次沒回應就當它掛了，這次更新不再等它
+NASDAQ = {"tries": 2, "timeout": 20}   # 正常幾秒就回，等 20 秒還沒有就是沒回應
+
+
+def down(source):
+    return FAILS.get(source, 0) >= MAX_FAILS
+
+
+def get(url, tries=3, timeout=40, source=None):
+    """source：來源名稱。有給的話，連續 MAX_FAILS 次沒回應之後就直接跳過，避免整個更新被拖到超時"""
     if FIXTURE:
         return fixture(url)
     for i in range(tries):
+        if source and down(source):
+            return None
         try:
             req = urllib.request.Request(url, headers=UA)
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 raw = r.read()
                 if r.headers.get("Content-Encoding") == "gzip":
                     raw = gzip.decompress(raw)
-                return json.loads(raw.decode("utf-8"))
+                out = json.loads(raw.decode("utf-8"))
+                FAILS.pop(source, None)
+                return out
         except urllib.error.HTTPError as e:
             print("get fail", url[:90], e, file=sys.stderr)
             if 400 <= e.code < 500:
                 return None   # 被拒絕就不重試，直接換下一個來源
-            time.sleep(2 + 3 * i)
         except Exception as e:
             print("get fail", url[:90], e, file=sys.stderr)
+        if source:
+            FAILS[source] = FAILS.get(source, 0) + 1
+            if down(source):
+                print(source, f"連續 {MAX_FAILS} 次沒有回應，這次更新先跳過", file=sys.stderr)
+                return None
+        if i + 1 < tries:
             time.sleep(2 + 3 * i)
     return None
 
@@ -94,7 +113,8 @@ def save(path, obj):
 
 def universe():
     """在美國掛牌的股票市值前 N 大（同一家公司只取一檔；台積電 TSM 這類外國公司的 ADR 也算）"""
-    j = get("https://api.nasdaq.com/api/screener/stocks?tableonly=true&limit=10000&offset=0&download=true")
+    j = get("https://api.nasdaq.com/api/screener/stocks?tableonly=true&limit=10000&offset=0&download=true",
+            source="Nasdaq 股票清單", **NASDAQ)
     rows = (((j or {}).get("data") or {}).get("rows")) or []
     out, seen = [], set()
     for r in sorted((r for r in rows if r.get("marketCap")), key=lambda r: -float(r["marketCap"] or 0)):
@@ -106,13 +126,17 @@ def universe():
             continue
         seen.add(key)
         out.append({"sym": sym, "name": key, "cap": float(r["marketCap"]), "sector": r.get("sector") or "",
-                    "industry": r.get("industry") or ""})
+                    "industry": r.get("industry") or "", "cap_date": dt.datetime.now(TW).date().isoformat()})
         if len(out) >= TOP_N:
             break
     if len(out) < TOP_N:   # 拿不到就用上一次的名單
-        prev = load("data/us_stocks.json", {}).get("stocks") or []
+        last = load("data/us_stocks.json", {})
+        prev = last.get("universe") or last.get("stocks") or []
         if prev:
-            out = [{k: s[k] for k in ("sym", "name", "cap", "sector", "industry") if k in s} for s in prev]
+            out = [{k: s[k] for k in ("sym", "name", "cap", "sector", "industry", "cap_date") if k in s} for s in prev]
+            for s in out:
+                s.setdefault("cap_date", (last.get("updated") or "")[:10])
+                s["cap_old"] = True
     return out
 
 
@@ -184,7 +208,7 @@ def implied(price, S, K, T, cp):
 def nasdaq_chain(sym, spot, today):
     s = sym.replace("/", ".")
     j = get(f"https://api.nasdaq.com/api/quote/{urllib.parse.quote(s)}/option-chain?assetclass=stocks&limit=10000"
-            "&fromdate=all&todate=undefined&money=all&type=all")
+            "&fromdate=all&todate=undefined&money=all&type=all", source="Nasdaq 選擇權", **NASDAQ)
     rows = ((((j or {}).get("data") or {}).get("table") or {}).get("rows")) or []
     if not rows:
         return None, ""
@@ -557,6 +581,51 @@ def snap(s):
             "term": o.get("term")}
 
 
+def months_before(date, n):
+    d = dt.date.fromisoformat(date)
+    y, m = divmod(d.year * 12 + d.month - 1 - n, 12)
+    return dt.date(y, m + 1, min(d.day, 28)).isoformat()
+
+
+def backfill(stocks, date):
+    """更新中斷過的話，把漏掉的交易日補回每日紀錄：收盤價、最低價、地板都用「只看到那一天為止」的股價重算。
+    選擇權沒有免費的歷史資料，補不回來，留空白（不拿別天的數字代替）。"""
+    have = hist_days()
+    if not have:
+        return []
+    count = {}
+    for s in stocks:
+        for b in s["daily"]:
+            if have[0] < b["d"] < date and b["d"] not in have:
+                count[b["d"]] = count.get(b["d"], 0) + 1
+    missing = sorted(d for d, n in count.items() if n * 2 > len(stocks))
+    if not missing:
+        return []
+    out, failed = {d: {} for d in missing}, []
+    for s in stocks:
+        daily, _ = yahoo(ysym(s["sym"]), "2y", "1d")
+        hourly, _ = yahoo(ysym(s["sym"]), "6mo", "1h")
+        if not daily or not hourly:
+            failed.append(s["sym"])
+            continue
+        for d in missing:
+            day = [b for b in daily if months_before(d, 12) < b["d"] <= d]
+            hr = [b for b in hourly if months_before(d, 3) < b["d"] <= d]
+            if len(day) < 30 or day[-1]["d"] != d:
+                continue   # 那天還沒上市滿 30 天，或那天沒有交易
+            px = round(day[-1]["c"], 2)
+            fl = floors(px, vprofile(hr if len(hr) > 100 else day[-63:]), vprofile(day, 30), None)
+            out[d][s["sym"]] = dict(snap({"price": px, "low": day[-1]["l"], "floors": fl}), backfill=True)
+        time.sleep(0.5)
+    if failed:   # 有股票抓不到就先不存，免得留下缺一角的紀錄；下次更新會再補
+        print("backfill 先不補，抓不到股價：", failed, file=sys.stderr)
+        return []
+    for d in missing:
+        save(f"data/us_history/{d}.json", out[d])
+    print("backfill", missing)
+    return missing
+
+
 def track(stocks, date, after_close):
     days = [d for d in hist_days() if d < date]
     past = {d: load(f"data/us_history/{d}.json", {}) for d in days[-30:]}
@@ -712,6 +781,26 @@ def price_svg(daily, floors_, o):
     return out + "</svg>"
 
 
+def md(d):
+    return d[5:].replace("-", "/")
+
+
+def notice(stocks, date):
+    """有資料抓不到時，在總覽最上面講清楚：缺什麼、哪些數字還是可以看"""
+    out = []
+    miss = [s for s in stocks if not s.get("opt")]
+    if miss:
+        seen = [d for s in miss for d, x in s.get("hist") or [] if x.get("oi")]
+        who = "" if len(miss) == len(stocks) else f"（{E('、'.join(s['zh'] for s in miss))}）"
+        out.append(f"<b>{md(date)} 的選擇權資料抓不到{who}</b>：資料來源沒有回應。股價和地板照常更新；"
+                   "壓力、隱含波動度、偏斜、未平倉先空著，地板的 ★ 也只剩成交量那一顆，所以這幾檔今天不會有新訊號。"
+                   + (f"上一次有選擇權資料是 {md(max(seen))}。" if seen else ""))
+    old = [s for s in stocks if s.get("cap_old")]
+    if old:
+        out.append(f"市值和前 10 大名單沿用 {md(old[0]['cap_date'])} 抓到的，今天的名單來源沒有回應。")
+    return f'<div class="warn">{"".join(f"<p>{x}</p>" for x in out)}</div>' if out else ""
+
+
 def vp_html(s):
     """左：3 個月成交量分佈；右：同一價格區間的選擇權未平倉（霧藍賣權、銅色買權）"""
     vp, o, px = s.get("vp"), s.get("opt") or {}, s["price"]
@@ -732,7 +821,7 @@ def vp_html(s):
     omx = max((max(oi[i]) for i in rows_idx), default=0) or 1
     fl = s["floors"][0] if s["floors"] else None
     fl2 = s["floors"][1] if len(s["floors"]) > 1 else None
-    rows = ""
+    rows, two = "", " two" if o else ""   # 沒有選擇權資料就只畫成交量一欄
     for i in reversed(rows_idx):
         lo, hi = vp["lo"] + step * i, vp["lo"] + step * (i + 1)
         here = lo <= px < hi
@@ -742,16 +831,17 @@ def vp_html(s):
         isf2 = fl2 and lo < fl2["hi"] and hi > fl2["lo"]
         c, p = oi[i]
         tag = "◀ 現在" if here else "地板" if isf else "地板②" if isf2 else "最密集" if ispoc else ""
-        rows += (f'<div class="vp-r two{" here" if here else ""}{" fl" if isf or isf2 else ""}"><span>{lo:,.0f}</span>'
+        rows += (f'<div class="vp-r{two}{" here" if here else ""}{" fl" if isf or isf2 else ""}"><span>{lo:,.0f}</span>'
                  f'<div><i class="{"poc" if ispoc else "va" if inva else ""}" style="width:{vp["vol"][i] / mx * 100:.0f}%"></i></div>'
-                 f'<div class="ob"><i class="p" style="width:{p / omx * 100:.0f}%"></i><i class="c" style="width:{c / omx * 100:.0f}%"></i></div>'
+                 + (f'<div class="ob"><i class="p" style="width:{p / omx * 100:.0f}%"></i><i class="c" style="width:{c / omx * 100:.0f}%"></i></div>' if o else "") +
                  f'<em>{tag}</em></div>')
-    return (f'<h4>成交量分佈 × 選擇權未平倉</h4>'
-            f'<p class="note2">每一列是一個價格區間（每格 ${step:g}，左邊是區間起點）。左欄是<b>近 3 個月在這個價位成交了多少股</b>，越長代表越多人在這裡買賣、成本在這裡；'
+    return (f'<h4>成交量分佈{" × 選擇權未平倉" if o else ""}</h4>'
+            f'<p class="note2">每一列是一個價格區間（每格 ${step:g}，左邊是區間起點）。{"左欄" if o else "橫條"}是<b>近 3 個月在這個價位成交了多少股</b>，越長代表越多人在這裡買賣、成本在這裡；'
             f'<b style="color:var(--copper)">銅色</b>是最密集的價位 ${vp["poc"]:,.0f}，<b>深霧藍</b>是 70% 成交量的區間 ${vp["val"]:,.0f}–{vp["vah"]:,.0f}。'
-            f'右欄是同一價位的<b>選擇權未平倉</b>（<b style="color:var(--fogdeep)">霧藍</b>賣權、<b style="color:var(--copper)">銅色</b>買權，所有到期日加總）。'
+            + ('右欄是同一價位的<b>選擇權未平倉</b>（<b style="color:var(--fogdeep)">霧藍</b>賣權、<b style="color:var(--copper)">銅色</b>買權，所有到期日加總）。'
             f'現價下方「成交很多」又「賣權堆很多」的地方，就是最可靠的地板。</p>'
-            f'<div class="vp-h"><span></span><span>股票成交量</span><span>選擇權未平倉</span><span></span></div><div class="vp">{rows}</div>')
+               '<div class="vp-h"><span></span><span>股票成交量</span><span>選擇權未平倉</span><span></span></div>' if o else "</p>")
+            + f'<div class="vp">{rows}</div>')
 
 
 def strike_vol_html(s):
@@ -901,19 +991,26 @@ def detail(s):
     if o.get("iv30") and s.get("rv20"):
         stats += (f'<div><span class="lbl">隱含 − 實際波動</span><b>{o["iv30"] - s["rv20"]:+.1f}</b><small>IV {o["iv30"]:.0f}% ／ 近 20 日實際 {s["rv20"]:.0f}%</small>'
                   f'{how_box(how_rv(o, s))}</div>')
-    return f'''<details class="full"><summary>完整分析</summary><div class="dt">
-<h4>地板在哪裡</h4><div class="floors">{fl or "<p class=note2>近期成交量分佈裡找不到明顯的支撐。</p>"}</div>
-{price_svg(s["daily"], s["floors"], o)}
-<p class="note2">銅色帶是地板區，虛線是上方買權未平倉最多的價位（常是壓力）。★ 越多代表越多證據重疊：成交量山峰、賣權未平倉堆積、今天賣權最熱的履約價。</p>
-<h4>白話解讀</h4><ul class="why">{rs}</ul>
-<h4>選擇權數字</h4><div class="ostats">{stats}</div>
+    opt_note = ("銅色帶是地板區，虛線是上方買權未平倉最多的價位（常是壓力）。★ 越多代表越多證據重疊：成交量山峰、賣權未平倉堆積、今天賣權最熱的履約價。"
+                if o else "銅色帶是地板區。今天沒有選擇權資料，所以沒有畫壓力，★ 也只算成交量這一項。")
+    if o:
+        opt_part = f'''<h4>選擇權數字</h4><div class="ostats">{stats}</div>
 {vp_html(s)}
 {strike_vol_html(s)}
 <h4>隱含波動度期限結構</h4>
-<p class="note2">橫軸是到期天數，縱軸是價平隱含波動度。正常是往右上升（越久越不確定）；<b>左邊翹高（倒掛）</b>代表市場在為最近的下跌或事件付高價。'''\
-        + (f'30 天 {o["atm30"]:.1f}%、90 天 {o["atm90"]:.1f}%。' if o.get("atm30") and o.get("atm90") else "") \
-        + ('灰色虛線是前一天。' if prev.get("term") else "") + f'''</p>{term_svg(s)}
-<p class="src">選擇權資料時間：{E(o.get("asof") or "—")}・來源 {E(o.get("src", ""))}・未平倉是前一個交易日結算後的數字</p>
+<p class="note2">橫軸是到期天數，縱軸是價平隱含波動度。正常是往右上升（越久越不確定）；<b>左邊翹高（倒掛）</b>代表市場在為最近的下跌或事件付高價。''' \
+            + (f'30 天 {o["atm30"]:.1f}%、90 天 {o["atm90"]:.1f}%。' if o.get("atm30") and o.get("atm90") else "") \
+            + ('灰色虛線是前一天。' if prev.get("term") else "") + f'''</p>{term_svg(s)}
+<p class="src">選擇權資料時間：{E(o.get("asof") or "—")}・來源 {E(o.get("src", ""))}・未平倉是前一個交易日結算後的數字</p>'''
+    else:
+        opt_part = f'''{vp_html(s)}
+<h4>選擇權數字</h4><p class="note2">今天抓不到。未平倉、隱含波動度、偏斜、各履約價成交量都先不顯示，不拿前幾天的數字代替。</p>'''
+    return f'''<details class="full"><summary>完整分析</summary><div class="dt">
+<h4>地板在哪裡</h4><div class="floors">{fl or "<p class=note2>近期成交量分佈裡找不到明顯的支撐。</p>"}</div>
+{price_svg(s["daily"], s["floors"], o)}
+<p class="note2">{opt_note}</p>
+<h4>白話解讀</h4><ul class="why">{rs}</ul>
+{opt_part}
 </div></details>'''
 
 
@@ -934,7 +1031,7 @@ def card(s, i):
         chips += f'<div class="chip"><span>賣權/買權成交</span><b>{o["pc_vol"]}%</b></div>'
     if o.get("move30"):
         chips += f'<div class="chip"><span>{o.get("move30_days", 30)} 天預期波動</span><b>±{o["move30"]:.1f}%</b></div>'
-    no_opt = "" if o else '<p class="note2" style="padding:0 18px">今天選擇權報價來源（Cboe、Nasdaq）都沒有回應，這檔先只用成交量分佈判斷，下一次更新會再抓。</p>'
+    no_opt = "" if o else '<p class="note2" style="padding:0 18px">選擇權資料：今天抓不到（來源沒有回應）。這檔先只用成交量判斷地板，下一次更新會再抓。</p>'
     return f'''<article class="card stock {cls}" id="{s["sym"].replace("/", "")}" data-code="{E(s["sym"])}" data-name="{E(s["zh"] + " " + s["name"])}">
 <div class="head"><div class="no">{i}</div><div class="nm"><h3>{E(s["zh"])} <em>{E(s["sym"])}</em></h3>
 <div class="ind"><span class="state {cls}">{stt}</span><span>市值 {big(s["cap"])} 美元・{E(s["en"])}</span></div></div>
@@ -943,7 +1040,7 @@ def card(s, i):
 {detail(s)}</article>'''
 
 
-def overview(stocks, mkt, sig):
+def overview(stocks, mkt, sig, date):
     rows = ""
     for i, s in enumerate(stocks):
         o = s.get("opt") or {}
@@ -955,7 +1052,7 @@ def overview(stocks, mkt, sig):
         rows += (f'<tr><th><a href="#{s["sym"].replace("/", "")}" data-go="stocks" data-to="{s["sym"].replace("/", "")}">{E(s["zh"])} <em>{E(s["sym"])}</em></a>'
                  f'<small>{money(s["price"])} <span class="{tone(s["chg"])}">{s["chg"]:+.1f}%</span></small></th>'
                  f'<td class="{cls}">{("−" if s["price"] < f["lo"] else "") + (f"{abs(f["dist"]):.1f}%" if f else "—") if f else "—"}<small>{stt}</small></td>'
-                 f'<td>{(o.get("iv30") or 0):.0f}%<small>{"" if o.get("iv30_chg") is None else f"{o["iv30_chg"]:+.1f}"}</small></td>'
+                 f'<td>{"—" if o.get("iv30") is None else f"{o["iv30"]:.0f}%"}<small>{"" if o.get("iv30_chg") is None else f"{o["iv30_chg"]:+.1f}"}</small></td>'
                  f'<td>{"—" if o.get("skew") is None else f"{o["skew"]:.1f}"}<small class="{tone(-dsk) if dsk is not None else ""}">{"" if dsk is None else f"{dsk:+.1f}"}</small></td>'
                  f'<td>{"—" if not o.get("oi") else big(o["oi"])}<small>{"" if doi is None else f"{doi:+.1f}%"}</small></td></tr>')
     # 地板距離圖：每檔一條，地板在左、現價點、上方壓力在右
@@ -976,14 +1073,14 @@ def overview(stocks, mkt, sig):
     n_break = sum(1 for s in stocks if status(s)[0] == "跌破地板")
     sk_up = [s["zh"] for s in stocks if (s.get("opt") or {}).get("skew") is not None and (s.get("prev") or {}).get("skew") is not None and s["opt"]["skew"] - s["prev"]["skew"] >= 1]
     inv = [s["zh"] for s in stocks if ((s.get("opt") or {}).get("term_slope") or 0) < -1]
-    lines = [f"10 檔裡 <b>{n_test}</b> 檔正在測試地板、<b>{n_break}</b> 檔跌破地板。"]
+    lines = [f"{len(stocks)} 檔裡 <b>{n_test}</b> 檔正在測試地板、<b>{n_break}</b> 檔跌破地板。"]
     if sk_up:
         lines.append(f"偏斜明顯升高（保險變貴）：{E('、'.join(sk_up))}。")
     if inv:
         lines.append(f"短天期隱含波動度倒掛（市場在為近期風險付高價）：{E('、'.join(inv))}。")
     if not any(s.get("prev") for s in stocks):
         lines.append("今天是第一天紀錄，未平倉、偏斜的「變化」從下一個交易日開始會出現。")
-    return f'''<section id="overview">
+    return f'''<section id="overview">{notice(stocks, date)}
 <div class="card ov"><h2>今天重點</h2><p class="note2">{"<br>".join(lines)}</p>
 <h3 class="sub3">現價離地板多遠</h3><p class="note2">每一條是一檔股票：<b style="color:var(--copper)">銅色帶</b>是第一道地板，圓點是現在的價格，細直線是上方買權未平倉最多的價位（壓力）。點代號看完整分析。</p>
 <div class="gauge">{bars}</div></div>
@@ -1015,6 +1112,8 @@ HOW = '''<section id="how"><div class="card how">
 <p>★ 是可信度：地板本身一顆星；如果選擇權的賣權未平倉也堆在同一個價位（很多人在這裡買保險或賣保險），或今天賣權成交最熱的履約價也在這裡，就加星。選擇權<b>不會改變</b>地板的位置。</p>
 <h2>壓力怎麼找（只看選擇權）</h2>
 <p>現價上方<b>買權未平倉最多</b>的履約價。很多人押漲到這裡、也有很多人在這裡賣出買權，股價接近時常常漲不上去。</p>
+<h2>選擇權資料抓不到的時候</h2>
+<p>股價和地板來自 Yahoo，跟選擇權是不同來源，所以照常更新。選擇權的數字會空著並在總覽最上面標明，不拿舊的代替，那天也不判斷新訊號。更新中斷過的交易日，會用那天為止的股價補算收盤價和地板；那幾天的選擇權補不回來。</p>
 <h2>選擇權的情緒指標</h2><ul>
 <li><b>總未平倉＋變化</b>：一個總數和比前一天的變化，並看變化主要來自買權還是賣權。</li>
 <li><b>30 天隱含波動度（IV30）</b>：選擇權價格反推出來、市場預期未來一個月的波動。</li>
@@ -1026,15 +1125,15 @@ HOW = '''<section id="how"><div class="card how">
 <li><b>🟢 守住地板</b>：盤中碰到兩星以上的地板、收盤守住，而且偏斜連續兩天下降（合計至少 1.5）、賣權/買權成交量也下降。意思是「這裡有人接、恐慌在退」，可以當作進場的觀察點。</li>
 <li><b>🔻 跌破地板</b>：連續兩天收在兩星以上地板下方 2% 以上，而且偏斜上升或賣權未平倉增加。意思是「這裡沒人接、恐慌在升」，先別急著接，手上有的要想好停損。</li></ul>
 <p>同一檔同一種訊號 20 天內只通知一次。每個訊號會記下來，之後追蹤 5／20／60 個交易日的漲跌，看這套方法準不準。</p>
-<p class="src">資料：Nasdaq（市值）、Cboe 延遲報價（選擇權）、Yahoo Finance（股價）。每個美股交易日收盤後（台北時間早上）更新。</p>
+<p class="src">資料：Nasdaq（市值）、Cboe 延遲報價或 Nasdaq 報價表（選擇權）、Yahoo Finance（股價）。每個美股交易日收盤後（台北時間早上）更新。</p>
 <p class="disc">這是用公開數字整理出來的分析，不是投資建議。</p></div></section>'''
 
 
-def render(stocks, mkt, updated, sig):
+def render(stocks, mkt, updated, sig, date):
     nav = ('<a class="navlink back" href="./">← 新聞</a><button data-tab="overview">總覽</button>'
            f'<button data-tab="stocks">個股<b>{len(stocks)}</b></button>'
            f'<button data-tab="signals">訊號紀錄<b>{len(sig)}</b></button><button data-tab="how">怎麼判斷</button>')
-    body = overview(stocks, mkt, sig)
+    body = overview(stocks, mkt, sig, date)
     body += '<section id="stocks"><p class="lead">依市值排序。每檔先看「地板」和現在的狀態，點「完整分析」看成交量分佈、選擇權各履約價、隱含波動度。</p>' + "".join(card(s, i + 1) for i, s in enumerate(stocks)) + "</section>"
     body += signals_html(sig) + HOW
     summary = '<div class="mk">' + "".join(
@@ -1063,6 +1162,7 @@ def main():
 
     stocks = []
     last_date = None
+    last = load("data/us_stocks.json", {})
     for u in uni:
         daily, meta = yahoo(ysym(u["sym"]), "1y", "1d")
         if len(daily) < 30:
@@ -1081,15 +1181,24 @@ def main():
         except Exception as ex:
             print("options error", u["sym"], ex, file=sys.stderr)
             s["opt"] = None
+        if not s["opt"] and last.get("date") == daily[-1]["d"]:
+            # 同一個交易日收盤後已經抓到過，這次抓不到就沿用，不要把好的資料蓋掉
+            if load(f"data/us_history/{daily[-1]['d']}.json", {}).get(u["sym"], {}).get("oi"):
+                s["opt"] = next((x.get("opt") for x in last.get("stocks") or [] if x["sym"] == u["sym"]), None)
         s["floors"] = floors(s["price"], s["vp"], s["vp_y"], s["opt"])
         stocks.append(s)
         print(u["sym"], s["price"], "floors", [(f["lo"], f["hi"], f["stars"]) for f in s["floors"]],
               "opt", s["opt"] and {k: s["opt"].get(k) for k in ("oi", "iv30", "skew", "pc_vol", "put_wall", "call_wall")})
         time.sleep(0.5)
 
+    if not stocks:
+        sys.exit("拿不到任何股價，保留上一次的網頁")
+
     # 收盤後才存每日紀錄：美東 16:15 以後（台北時間大約早上 5:15／夏令 4:15）
     et = now.astimezone(dt.timezone(dt.timedelta(hours=-5)))
     after_close = bool(last_date) and (et.date().isoformat() > last_date or et.hour * 100 + et.minute >= 1615) and not FIXTURE
+    if not FIXTURE:
+        backfill(stocks, last_date)
     sig, new = track(stocks, last_date, after_close)
     for s in stocks:
         o, pv = s.get("opt") or {}, s.get("prev") or {}
@@ -1098,9 +1207,10 @@ def main():
         s["read"] = read(s, s.get("prev"), s.get("hist"))
     print("after_close", after_close, "new signals", [(x["sym"], x["type"]) for x in new])
 
-    render(stocks, mkt, now.strftime("%m/%d %H:%M"), sig)
+    render(stocks, mkt, now.strftime("%m/%d %H:%M"), sig, last_date)
     keep = ("sym", "zh", "name", "cap", "sector", "industry", "price", "chg", "dd", "rv20", "floors", "opt")
     save("data/us_stocks.json", {"updated": now.isoformat(), "date": last_date, "market": mkt,
+                                 "universe": [{k: v for k, v in u.items() if k != "cap_old"} for u in uni],
                                  "stocks": [{k: s.get(k) for k in keep} for s in stocks]})
     if new and os.environ.get("PUSH") == "1":
         push(new, last_date, os.environ.get("PAGE_URL", "https://wu-ting-yen.github.io/daily-news/"))

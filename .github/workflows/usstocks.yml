@@ -27,7 +27,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           PUSH: ${{ github.event_name != 'push' && '1' || '0' }}
           PAGE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
-        run: python us_screener.py
+        run: python -u us_screener.py   # -u：就算中途被取消，紀錄也看得到跑到哪
       - name: 儲存
         run: |
           git config user.name "news-bot"
